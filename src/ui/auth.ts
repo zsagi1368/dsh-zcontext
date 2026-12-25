@@ -12,7 +12,8 @@
  *   2. no token header + `origin` present → same-origin (URL(origin).host == host).
  *   3. no origin → loopback socket address.
  *   4. otherwise → false.
- * Write routes further require token OR (same-origin AND loopback).
+ * Write routes further require token OR (loopback AND (same-origin OR no origin
+ * header) — see `authorizeWrite` for the 0.3.0 desktop channel).
  *
  * Native Node req/res only (no Express helpers): lowercase `req.headers`,
  * first value wins on repeated headers.
@@ -98,12 +99,39 @@ export function authorizeRequest(req: WebReqLike, expectedToken: string): boolea
   return isLoopback(req)
 }
 
-/** Write authorization — stricter: token OR (same-origin AND loopback).
- * Present-but-wrong token fails closed (same rule as read authorization). */
+/** Whether the request carries a non-empty `origin` header. */
+export function hasOrigin(req: WebReqLike): boolean {
+  const origin = firstHeader(req, 'origin')
+  return origin !== undefined && origin.length > 0
+}
+
+/**
+ * Write authorization — stricter than reads: token OR (loopback AND no foreign
+ * origin). Present-but-wrong token fails closed (same rule as read authorization).
+ *
+ * A PRESENT origin must be same-origin: browsers attach `Origin` to every
+ * cross-origin POST (fetch, XHR, forms; an opaque origin arrives as the literal
+ * `null`), so a write carrying any other origin is some web page and is refused.
+ * An ABSENT origin rests on the loopback socket alone (ZCTX-030RC5): the 0.3.0
+ * desktop shell validates the webview's `Origin: dsh-app://app` itself and then
+ * STRIPS `origin` and `host` before forwarding the request to the Host
+ * (`forwardWebRequest`, shell lib/main.js), so a panel save arrives with no
+ * origin header and the pre-0.3.0 same-origin rule rejected every save with
+ * 403. No browser can produce that shape on a cross-origin POST; a client that
+ * can is a local process already inside the machine's trust boundary.
+ */
 export function authorizeWrite(req: WebReqLike, expectedToken: string): boolean {
   const header = firstHeader(req, 'x-zctx-token') ?? ''
   if (header.length > 0) return tokenMatches(header, expectedToken)
-  return isSameOrigin(req) && isLoopback(req)
+  if (!isLoopback(req)) return false
+  return !hasOrigin(req) || isSameOrigin(req)
+}
+
+/** Why a token-less write was refused — booleans only, never a header value:
+ * the 403 body carries it so a rule drift is readable straight from the probe. */
+export function describeWriteRefusal(req: WebReqLike): string {
+  const tokenPresent = (firstHeader(req, 'x-zctx-token') ?? '').length > 0
+  return `token=${tokenPresent ? 'present' : 'absent'} origin=${hasOrigin(req) ? 'present' : 'absent'} loopback=${isLoopback(req)} same-origin=${isSameOrigin(req)}`
 }
 
 /** Native JSON response (aligned with AutoPilot sendJson). */
