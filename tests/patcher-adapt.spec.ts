@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest'
 import {
   adaptOps,
   HAND_ADAPTED_OPS,
+  normalizeEntry,
   patchFile,
   patchTextFace,
   SUPPORTED,
@@ -31,7 +32,7 @@ const ADDED_IMPORT =
 function record(): ZctxPatchFileEntry {
   const entry = SUPPORTED['0.2.2-rc.3']
   if (entry === undefined) throw new Error('record anchor set missing')
-  return (entry.files as readonly ZctxPatchFileEntry[]).find((file) => file.targetPath === AGENT_LOOP)!
+  return normalizeEntry(entry).find((file) => file.targetPath === AGENT_LOOP)!
 }
 
 /** A 0.3.0-shaped agent-loop bundle: both hunk anchors, the new export line, no SessionLogOffset. */
@@ -92,7 +93,7 @@ describe('patch text face (ZCTX-030RC5)', () => {
   })
 
   it('patchFile without a target path (generic fixtures) runs no face', () => {
-    const result = patchFile('a', { presenceMarker: 'a-b', ops: [{ anchor: 'a', replacement: 'a-b' }] })
+    const result = patchFile('a', { targetPath: 'lib/generic.js', pristineSha256: '0'.repeat(64), presenceMarker: 'a-b', ops: [{ anchor: 'a', replacement: 'a-b' }] })
     expect(result.ok).toBe(true)
   })
 })
@@ -109,8 +110,9 @@ describe('hand-adaptation rules (ZCTX-030RC5)', () => {
     expect(ops[3]).toEqual({ anchor: SESSION_IMPORT, replacement: ADDED_IMPORT })
     const patched = patchFile(text, { ...record(), ops })
     expect(patched.ok).toBe(true)
-    expect(patched.ok === true && patched.text.split(ADDED_IMPORT).length === 2).toBe(true)
-    expect(patched.ok === true && topLevelBindings(patched.text).has('SessionLogOffset')).toBe(true)
+    const patchedText = patched.ok ? patched.text ?? '' : ''
+    expect(patchedText.split(ADDED_IMPORT)).toHaveLength(2)
+    expect(topLevelBindings(patchedText).has('SessionLogOffset')).toBe(true)
   })
 
   it('is a no-op when the build already imports the binding and every record anchor is alive', () => {
