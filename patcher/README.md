@@ -206,17 +206,20 @@ count==1；错数据在动手前必被拒。加载器逐字段校验（元数据
 
 ## 手工适配通道与补丁文本面门（v0.3-hand，ZCTX-030RC5）
 
-0.3.0 暴露了"锚活着 ≠ 语义没断"：rc.4/rc.5 的五个目标文件里，agent-loop 的每条锚串
-仍 count==1，但文件不再 `import` `SessionLogOffset`——而被内联进来的 GuardObserver
-要读它（第二次模型请求即 ReferenceError）；另有两处文件末尾的 `export { … };` 行
-少了名字。仅看锚串存活的 `reanchor` 会放行这样的构建。两道机制补上：
+0.3.0 暴露了"锚活着 ≠ 语义没断"：rc.4/rc.5 的五个目标文件里，agent-loop 的两处补丁块
+锚串仍 count==1，只有文件末尾的 `export { … };` 行漂移了（少了名字）；而该文件已不再
+`import` `SessionLogOffset`——被内联进来的 GuardObserver 要读它（第二次模型请求即
+ReferenceError）。也就是说，末行一旦重新落位，**仅看锚串存活**的检查就会放行一个作用域
+已断的构建。旧 `reanchor` 本身会在死掉的末行锚上拒收（实测 2/5 DRIFTED），缺口在
+"重锚之后"。两道机制补上：
 
 1. **手工适配规则 `HAND_ADAPTED_OPS`**（`zctx-patch.mjs`）：把已知的漂移形态写成
    可复用的规则，`reanchor` 分类时先把规则解析成**精确字面 op**，再做既有断言：
    - `kind: 'lastLine'`：锚定"文件最后一行是唯一的 `export { … };`"这类结构性位置
      ——行内容变了也能重新落位（按新行文本重建锚与替换）；
-   - `ensureImport { from, name }`：模块作用域缺某绑定时，在既有 `import { … } from
-     "<from>"` 行里补上该名；已导入 = no-op；该模块不再被导入 = 响亮 DRIFTED。
+   - `ensureImport { from, name }`：模块作用域没有该绑定时，在既有 `import { … } from
+     "<from>"` 行里补上该名；**已有任何同名顶层绑定（导入或声明）即视为满足、不追加**
+     （追加就是重复声明）；该模块不再被导入 = 响亮 DRIFTED。
    分类结果多出 `ADAPTED-lastLine` / `ADDED` 两类（连同 `ALIVE` / `DRIFTED` /
    `FACE-REFUSED` 写进报告，候选 `ops` 即解析后的字面 op）；规则本身由
    `tests/patcher-adapt.spec.ts` 锁定。**规则只描述已人工确认过的漂移**，新形态仍走
@@ -227,6 +230,14 @@ count==1；错数据在动手前必被拒。加载器逐字段校验（元数据
    `createHash`/`LlmError`）必须在补丁后的模块作用域中存在；补丁**声明**的新名字
    不得与原文件已有的顶层绑定撞名。任一不满足 → 整个 patch 拒收（`dependency-missing:
    <name>` / `name-collision: <name>`），并注明"BY HAND"。
+   - **两个方向不对称**：读绑定"收集器没看见"一定拒收（漏判不会放行）；而原文件里
+     "收集器没看见的声明"查不出撞名。所以绑定收集在能解析到 TypeScript 编译器时走
+     **语法树精确收集**（开发检出、计划任务环境；一条 `var` 的每个声明符、解构模式、
+     `export { local as alias }` 只算本地名、`export … from` 不算绑定），否则退回行级
+     启发式（例如装进 profile 的插件副本），其已知局限列在 `heuristicTopLevelBindings`
+     处，`reanchor` 报告与 `patchFile` 结果都会写明用的是哪一种。
+   - 在真实构建上验证：`node upgrade/face-on-build.mjs --asar <app.asar>`（0.2.2-rc.3、
+     0.2.2-rc.5、0.3.0-rc.5 均已 5/5 通过）。
 
 已落地的数据锚集：`patcher/anchors/0.2.2-rc.5.json`、`patcher/anchors/0.3.0-rc.5.json`
 （rc.4 与 rc.5 的五个目标文件逐字节相同，rc.4 可用 `reanchor --accept` 于

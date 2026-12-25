@@ -64,6 +64,8 @@ export interface PatchTextResult {
   readonly reason?: string
   readonly text?: string
   readonly byteLength?: number
+  /** Which top-level binding collector the patch text face ran with (targets with a path only). */
+  readonly collector?: BindingCollector
 }
 
 /** Pure text patch (v0.1 single-op helper): anchor uniqueness + idempotence. */
@@ -682,7 +684,14 @@ export function preadaptAnchorSet(args?: {
 }): Promise<PreadaptResult>
 
 // ---- Hand-adaptation rules + patch text face (ZCTX-030RC5) ----
+/** `'typescript'` = exact syntax-tree collector; `'heuristic'` = line scanner with the limits listed in zctx-patch.mjs. */
+export type BindingCollector = 'typescript' | 'heuristic'
+/** Top-level bindings plus the collector that produced them. */
+export function topLevelBindingsDetailed(text: string): { names: Set<string>; collector: BindingCollector }
+/** Top-level bindings of a module (exact when the TypeScript compiler resolves, else the line heuristic). */
 export function topLevelBindings(text: string): Set<string>
+/** The line heuristic on its own — its known limits are documented in zctx-patch.mjs. */
+export function heuristicTopLevelBindings(text: string): Set<string>
 export const PATCH_TEXT_READS: Record<string, readonly string[]>
 export interface AdaptationRule {
   replaces?: string
@@ -706,4 +715,4 @@ export function patchTextFace(
   pristine: string,
   patched: string,
   entry: ZctxPatchFileEntry,
-): { ok: boolean; problems: { kind: 'name-collision' | 'dependency-missing'; name: string }[] }
+): { ok: boolean; problems: { kind: 'name-collision' | 'dependency-missing'; name: string }[]; collector: BindingCollector }

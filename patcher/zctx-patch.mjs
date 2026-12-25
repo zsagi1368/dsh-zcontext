@@ -106,6 +106,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -728,19 +729,142 @@ const ZCTX_REGION_COMPACTION_BUDGET = [
 //      and hash-gated exactly as before.
 //   2. the patch text face: every binding the patch text READS from the
 //      official module scope must exist in the patched text, and none it
-//      DECLARES may already exist in the pristine text. Both checks refuse
-//      loudly (a heuristic miss refuses, never passes).
+//      DECLARES may already exist in the pristine text. The directions are
+//      not symmetric: a read binding the collector does not see is REFUSED
+//      (a miss never passes), but a pristine declaration the collector
+//      misses is not caught — which is why the exact collector below is used
+//      wherever the TypeScript compiler resolves, and the heuristic's limits
+//      are spelled out at `heuristicTopLevelBindings`.
 // ---------------------------------------------------------------------------
 
-/** Column-0 binding scanner for the un-minified tsc bundles the set targets. */
-export function topLevelBindings(text) {
-  const names = new Set()
-  const importNames = (list) => {
-    for (const part of list.split(',')) {
-      const match = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part)
-      if (match) names.add(match[2] ?? match[1])
+/**
+ * Column-0 binding collection for the un-minified tsc bundles the set targets.
+ *
+ * EXACT whenever the TypeScript compiler resolves from this file (a dev
+ * checkout, the scheduled task): every top-level binding is read from the
+ * syntax tree — all declarators of one `var`, destructuring patterns,
+ * `export { local as exported }` (the LOCAL name binds), `export … from`
+ * (binds nothing). Elsewhere (the copy inside an installed plugin) a line
+ * heuristic is used; `collector` says which one ran.
+ *
+ * @returns {{ names: Set<string>, collector: 'typescript' | 'heuristic' }}
+ */
+let exactCollector
+
+export function topLevelBindingsDetailed(text) {
+  if (exactCollector === undefined) exactCollector = loadExactCollector()
+  if (exactCollector !== null) return { names: exactCollector(text), collector: 'typescript' }
+  return { names: heuristicTopLevelBindings(text), collector: 'heuristic' }
+}
+
+function loadExactCollector() {
+  try {
+    const ts = createRequire(import.meta.url)('typescript')
+    const addPattern = (node, names) => {
+      if (ts.isIdentifier(node)) names.add(node.text)
+      else if (ts.isObjectBindingPattern(node) || ts.isArrayBindingPattern(node)) {
+        for (const element of node.elements) if (ts.isBindingElement(element)) addPattern(element.name, names)
+      }
+    }
+    return (text) => {
+      const names = new Set()
+      const source = ts.createSourceFile('module.js', text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS)
+      for (const statement of source.statements) {
+        if (ts.isImportDeclaration(statement)) {
+          const clause = statement.importClause
+          if (clause === undefined) continue
+          if (clause.name !== undefined) names.add(clause.name.text)
+          const bindings = clause.namedBindings
+          if (bindings !== undefined) {
+            if (ts.isNamespaceImport(bindings)) names.add(bindings.name.text)
+            else for (const element of bindings.elements) names.add(element.name.text)
+          }
+        } else if (ts.isImportEqualsDeclaration(statement)) {
+          names.add(statement.name.text)
+        } else if (ts.isVariableStatement(statement)) {
+          for (const declaration of statement.declarationList.declarations) addPattern(declaration.name, names)
+        } else if (
+          ts.isFunctionDeclaration(statement)
+          || ts.isClassDeclaration(statement)
+          || ts.isModuleDeclaration(statement)
+          || ts.isEnumDeclaration(statement)
+          || ts.isTypeAliasDeclaration(statement)
+          || ts.isInterfaceDeclaration(statement)
+        ) {
+          if (statement.name !== undefined && ts.isIdentifier(statement.name)) names.add(statement.name.text)
+        } else if (
+          ts.isExportDeclaration(statement)
+          && statement.exportClause !== undefined
+          && ts.isNamedExports(statement.exportClause)
+          && statement.moduleSource === undefined
+        ) {
+          for (const element of statement.exportClause.elements) names.add((element.propertyName ?? element.name).text)
+        }
+      }
+      return names
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Split on commas at bracket depth 0 (for patterns and declarator lists). @internal */
+function splitTopLevel(text) {
+  const parts = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    if (char === '(' || char === '[' || char === '{') depth++
+    else if (char === ')' || char === ']' || char === '}') depth--
+    else if (char === ',' && depth === 0) {
+      parts.push(text.slice(start, index))
+      start = index + 1
     }
   }
+  parts.push(text.slice(start))
+  return parts
+}
+
+/** A declarator's text up to (not including) its top-level `=`. @internal */
+function beforeInitializer(declarator) {
+  let depth = 0
+  for (let index = 0; index < declarator.length; index++) {
+    const char = declarator[index]
+    if (char === '(' || char === '[' || char === '{') depth++
+    else if (char === ')' || char === ']' || char === '}') depth--
+    else if (char === '=' && depth === 0 && declarator[index + 1] !== '=' && !'=!<>'.includes(declarator[index - 1] ?? '')) {
+      return declarator.slice(0, index)
+    }
+  }
+  return declarator
+}
+
+/** Identifiers bound by one pattern: `a`, `[b, c = 1, ...rest]`, `{ d, e: f }`. @internal */
+function patternNames(pattern) {
+  const trimmed = pattern.trim()
+  if (trimmed.startsWith('...')) return patternNames(trimmed.slice(3))
+  if (trimmed.startsWith('[')) return splitTopLevel(trimmed.slice(1, -1)).flatMap((item) => patternNames(beforeInitializer(item)))
+  if (trimmed.startsWith('{')) {
+    return splitTopLevel(trimmed.slice(1, -1)).flatMap((property) => {
+      const colon = property.indexOf(':')
+      return patternNames(beforeInitializer(colon < 0 ? property : property.slice(colon + 1)))
+    })
+  }
+  return /^[\w$]+$/.test(trimmed) ? [trimmed] : []
+}
+
+/**
+ * Line heuristic used when no compiler resolves here. KNOWN LIMITS:
+ *   - a declarator after a MULTI-LINE initializer is not seen
+ *     (`var a = class {…}, Name = 1;` yields only `a`), so a pristine `Name`
+ *     can slip past the collision check;
+ *   - a backtick inside a regular-expression or string literal desyncs the
+ *     template tracker and hides the lines that follow.
+ * Both only narrow what is seen (a missed patched name refuses loudly).
+ */
+export function heuristicTopLevelBindings(text) {
+  const names = new Set()
   let inBlock = false
   let inTemplate = false
   for (let line of text.split('\n')) {
@@ -771,13 +895,21 @@ export function topLevelBindings(text) {
     if (!/^\S/.test(line)) continue
     let match = /^import\s+\{([^}]*)\}\s*from\s*["']/.exec(line)
     if (match) {
-      importNames(match[1])
+      for (const part of match[1].split(',')) {
+        const alias = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part)
+        if (alias) names.add(alias[2] ?? alias[1])
+      }
       continue
     }
     match = /^import\s+([\w$]+)\s*(?:,\s*\{([^}]*)\})?\s*from\s*["']/.exec(line)
     if (match) {
       names.add(match[1])
-      if (match[2]) importNames(match[2])
+      if (match[2]) {
+        for (const part of match[2].split(',')) {
+          const alias = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part)
+          if (alias) names.add(alias[2] ?? alias[1])
+        }
+      }
       continue
     }
     match = /^import\s+\*\s+as\s+([\w$]+)\s+from\s*["']/.exec(line)
@@ -785,20 +917,34 @@ export function topLevelBindings(text) {
       names.add(match[1])
       continue
     }
-    match = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s*\*?|class|const|let|var)\s+([\w$]+)/.exec(line)
+    match = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s*\*?|class)\s+([\w$]+)/.exec(line)
     if (match) {
       names.add(match[1])
       continue
     }
-    match = /^(?:export\s+)?(?:const|let|var)\s+\{([^}]*)\}/.exec(line)
+    match = /^(?:export\s+)?(?:const|let|var)\s+(.*)$/.exec(line)
     if (match) {
-      importNames(match[1])
+      const statementEnd = match[1].indexOf(';')
+      for (const declarator of splitTopLevel(statementEnd < 0 ? match[1] : match[1].slice(0, statementEnd))) {
+        for (const name of patternNames(beforeInitializer(declarator))) names.add(name)
+      }
       continue
     }
-    match = /^export\s*\{([^}]*)\}\s*;?\s*$/.exec(line)
-    if (match) importNames(match[1])
+    match = /^export\s*\{([^}]*)\}\s*(from\b)?/.exec(line)
+    if (match && match[2] === undefined) {
+      // `export { local as exported }`: only the LOCAL name is a binding.
+      for (const part of match[1].split(',')) {
+        const local = /^\s*([\w$]+)(?:\s+as\s+[\w$]+)?\s*$/.exec(part)
+        if (local) names.add(local[1])
+      }
+    }
   }
   return names
+}
+
+/** Top-level bindings of a module (see `topLevelBindingsDetailed`). */
+export function topLevelBindings(text) {
+  return topLevelBindingsDetailed(text).names
 }
 
 /**
@@ -824,15 +970,15 @@ function opDeclaredNames(op) {
  */
 export function patchTextFace(pristine, patched, entry) {
   const problems = []
-  const before = topLevelBindings(pristine)
+  const before = topLevelBindingsDetailed(pristine)
   for (const name of new Set(entry.ops.flatMap(opDeclaredNames))) {
-    if (before.has(name)) problems.push({ kind: 'name-collision', name })
+    if (before.names.has(name)) problems.push({ kind: 'name-collision', name })
   }
-  const after = topLevelBindings(patched)
+  const after = topLevelBindingsDetailed(patched)
   for (const name of PATCH_TEXT_READS[entry.targetPath] ?? []) {
-    if (!after.has(name)) problems.push({ kind: 'dependency-missing', name })
+    if (!after.names.has(name)) problems.push({ kind: 'dependency-missing', name })
   }
-  return { ok: problems.length === 0, problems }
+  return { ok: problems.length === 0, problems, collector: after.collector }
 }
 
 /**
@@ -864,9 +1010,12 @@ function applyAdaptationRule(text, rule) {
     return { anchor: last, replacement: `${rule.region}\n${last}` }
   }
   const { from, name } = rule.ensureImport
+  // ANY top-level binding of the name satisfies the read — an import, or a
+  // declaration the module itself carries; importing next to a declaration
+  // would be a duplicate (review ZCTX-030RC5 S1). Otherwise exactly one
+  // `import { … } from "<from>";` line must exist to carry the name.
+  if (topLevelBindings(text).has(name)) return null
   const importLine = new RegExp(`^import \\{([^}]*)\\} from "${from.replaceAll('.', '\\.')}";$`, 'm')
-  const anyImport = new RegExp(`^import \\{[^}]*\\b${name}\\b[^}]*\\} from "[^"]+";$`, 'm')
-  if (anyImport.test(text)) return null
   const lines = text.split('\n').filter((line) => importLine.test(line))
   if (lines.length !== 1) return undefined
   const existing = /^import \{([^}]*)\} from /.exec(lines[0])[1].trim()
@@ -1504,6 +1653,7 @@ export function patchFile(text, fileEntry) {
     return { ok: false, reason: 'post-patch presence marker absent — patch text incomplete, refusing' }
   }
   // Patch text face (ZCTX-030RC5): live anchors can still carry broken text.
+  let collector
   if (fileEntry.targetPath !== undefined) {
     const face = patchTextFace(text, patched, fileEntry)
     if (!face.ok) {
@@ -1512,8 +1662,9 @@ export function patchFile(text, fileEntry) {
         reason: `patch text face refused — ${face.problems.map((problem) => `${problem.kind}: ${problem.name}`).join(', ')}`,
       }
     }
+    collector = face.collector
   }
-  return { ok: true, text: patched, byteLength: Buffer.byteLength(patched, 'utf8') }
+  return { ok: true, text: patched, byteLength: Buffer.byteLength(patched, 'utf8'), collector }
 }
 
 /**
@@ -2844,7 +2995,7 @@ export function reanchorAnchorSet(options) {
   const candidate = {
     anchorSetVersion: PATCH_SET_VERSION,
     generatedAt: new Date().toISOString(),
-    sourceReport: `reanchor: anchors of ${PATCH_SET_VERSION} (built on 0.2.2-rc.3) re-validated against build ${newVersion} at ${appDir}; ${classifications.length}/${classifications.length} targets OK (${adaptedTargets.length} via hand-adaptation rules${adaptationNotes.length === 0 ? '' : ` [${adaptationNotes.join(', ')}]`}); exact literal ops, patch text face passed, pristineSha256 updated to the new bytes; read-only extraction`,
+    sourceReport: `reanchor: anchors of ${PATCH_SET_VERSION} (built on 0.2.2-rc.3) re-validated against build ${newVersion} at ${appDir}; ${classifications.length}/${classifications.length} targets OK (${adaptedTargets.length} via hand-adaptation rules${adaptationNotes.length === 0 ? '' : ` [${adaptationNotes.join(', ')}]`}); exact literal ops, patch text face passed (binding collector: ${classifications[0]?.simulated?.collector ?? 'n/a'}), pristineSha256 updated to the new bytes; read-only extraction`,
     shellPackage: probeEntry.shellPackage,
     files: classifications.map((entry) => ({
       targetPath: entry.file.targetPath,

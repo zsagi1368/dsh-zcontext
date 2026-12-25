@@ -1,23 +1,26 @@
 /**
  * ZCTX-030RC5 — hand-adaptation rules + patch text face.
  *
- * The first 0.3.0 upgrade exposed a blind spot of anchor liveness: every
- * anchor string of the agent-loop target stayed at count==1 while the module
- * scope lost `SessionLogOffset`, which the inlined GuardObserver reads (a
- * ReferenceError on the second model request). These tests pin the two
- * mechanisms that close it: adaptation rules resolve to EXACT literal ops,
- * and the patch text face refuses text whose read bindings are missing or
- * whose declared names collide.
+ * The first 0.3.0 upgrade exposed a blind spot of anchor liveness. On rc.4/rc.5
+ * the two hunk anchors of the agent-loop target stayed at count==1 and only the
+ * trailing `export { … };` line had drifted — so once that line is re-anchored,
+ * liveness alone passes a build whose module scope lost `SessionLogOffset`,
+ * which the inlined GuardObserver reads (a ReferenceError on the second model
+ * request). These tests pin the two mechanisms that close it: adaptation rules
+ * resolve to EXACT literal ops, and the patch text face refuses text whose read
+ * bindings are missing or whose declared names collide.
  */
 import { describe, expect, it } from 'vitest'
 import {
   adaptOps,
   HAND_ADAPTED_OPS,
+  heuristicTopLevelBindings,
   normalizeEntry,
   patchFile,
   patchTextFace,
   SUPPORTED,
   topLevelBindings,
+  topLevelBindingsDetailed,
   type ZctxPatchFileEntry,
 } from '../patcher/zctx-patch.mjs'
 
@@ -35,7 +38,7 @@ function record(): ZctxPatchFileEntry {
   return normalizeEntry(entry).find((file) => file.targetPath === AGENT_LOOP)!
 }
 
-/** A 0.3.0-shaped agent-loop bundle: both hunk anchors, the new export line, no SessionLogOffset. */
+/** A 0.3.0-shaped agent-loop bundle: both hunk anchors, the new export line, no SessionLogOffset import. */
 function build030(lines: readonly string[] = [SESSION_IMPORT], exportLine = NEW_EXPORT): string {
   return [
     'import { Service } from "@deepseek-ai/cordis";',
@@ -56,11 +59,16 @@ function build030(lines: readonly string[] = [SESSION_IMPORT], exportLine = NEW_
 }
 
 const adapt = (text: string) => adaptOps(text, record(), HAND_ADAPTED_OPS[AGENT_LOOP] ?? [])
+const patchedTextOf = (text: string, ops: ZctxPatchFileEntry['ops']): string => {
+  const patched = patchFile(text, { ...record(), ops })
+  return patched.ok ? patched.text ?? '' : `REFUSED: ${patched.ok === false && patched.reason}`
+}
 
-describe('patch text face (ZCTX-030RC5)', () => {
-  it('topLevelBindings: imports (incl. `as`), declarations, export names — not comments or templates', () => {
+describe('top-level binding collectors (ZCTX-030RC5)', () => {
+  it('heuristic: column-0 imports (incl. `as`), declarations and export locals — not comments, templates or indented lines', () => {
     const text = [
       'import { a as b, c } from "m";',
+      'import * as ns from "n";',
       '/* a comment that mentions',
       'const ghost = 1;',
       '*/',
@@ -72,10 +80,44 @@ describe('patch text face (ZCTX-030RC5)', () => {
       '\tconst indented = 1;',
       'export { X, delta };',
     ].join('\n')
-    const names = topLevelBindings(text)
-    expect([...names].sort()).toEqual(['X', 'b', 'c', 'delta', 'note'])
+    expect([...heuristicTopLevelBindings(text)].sort()).toEqual(['X', 'b', 'c', 'delta', 'note', 'ns'])
   })
 
+  it('heuristic: every declarator of a single-line statement and every destructuring pattern is seen', () => {
+    const text = [
+      'const a = 1, SessionLogOffset = 2;',
+      'const [c, d = 1, ...rest] = x;',
+      'const { e, f: g, h: { i }, ...j } = y;',
+      'export { a as exported };',
+      'export { reexported } from "m";',
+    ].join('\n')
+    const names = heuristicTopLevelBindings(text)
+    for (const name of ['a', 'SessionLogOffset', 'c', 'd', 'rest', 'e', 'g', 'i', 'j']) expect(names.has(name), name).toBe(true)
+    expect(names.has('exported')).toBe(false) // an export alias is not a binding
+    expect(names.has('reexported')).toBe(false) // `export … from` binds nothing
+  })
+
+  it('both collectors: `export { local as alias }` binds the LOCAL name only — an alias never satisfies a read', () => {
+    const text = 'const foo = 1;\nexport { foo as SessionLogOffset };'
+    for (const names of [topLevelBindings(text), heuristicTopLevelBindings(text)]) {
+      expect(names.has('foo')).toBe(true)
+      expect(names.has('SessionLogOffset')).toBe(false)
+    }
+  })
+
+  it('the exact collector runs wherever the TypeScript compiler resolves and reads the syntax tree', () => {
+    const text = 'class Wrapped {\n\tmethod() {\n\t\tconst inner = 1;\n\t}\n}\nvar a = 1, SessionLogOffset = 2;\nconst s = "const fake = 1";\n'
+    expect(topLevelBindingsDetailed(text).collector).toBe('typescript')
+    const names = topLevelBindings(text)
+    expect([...names].sort()).toEqual(['SessionLogOffset', 'Wrapped', 'a', 's'])
+    // Stated difference from the heuristic: for the syntax tree an indented
+    // top-level declaration is still a binding.
+    expect(topLevelBindings('function f() {}\n\tconst indentedTopLevel = 1;\n').has('indentedTopLevel')).toBe(true)
+    expect(heuristicTopLevelBindings('function f() {}\n\tconst indentedTopLevel = 1;\n').has('indentedTopLevel')).toBe(false)
+  })
+})
+
+describe('patch text face (ZCTX-030RC5)', () => {
   it('refuses live anchors whose inlined text reads a binding the build lost (the 0.3.0 trap)', () => {
     const trap = build030([SESSION_IMPORT], OLD_EXPORT) // record anchors all alive, SessionLogOffset gone
     const result = patchFile(trap, record())
@@ -92,9 +134,21 @@ describe('patch text face (ZCTX-030RC5)', () => {
     expect(patchTextFace(collision, collision, { ...record(), ops }).problems.map((problem) => `${problem.kind}: ${problem.name}`)).toContain('name-collision: verifyMonotonic')
   })
 
-  it('patchFile without a target path (generic fixtures) runs no face', () => {
-    const result = patchFile('a', { targetPath: 'lib/generic.js', pristineSha256: '0'.repeat(64), presenceMarker: 'a-b', ops: [{ anchor: 'a', replacement: 'a-b' }] })
-    expect(result.ok).toBe(true)
+  it('no target path → no face and no collector; a path outside PATCH_TEXT_READS still runs the face (empty read list) and names its collector', () => {
+    const generic = { presenceMarker: 'a-b', ops: [{ anchor: 'a', replacement: 'a-b' }] }
+    // No `targetPath` at all: outside the declared entry type on purpose —
+    // `patchFile` must still work for it (legacy single-op callers).
+    const unnamed = patchFile('a', generic as unknown as ZctxPatchFileEntry)
+    expect(unnamed.ok).toBe(true)
+    expect(unnamed.collector).toBeUndefined()
+    const otherPath = patchFile('a', { ...generic, targetPath: 'lib/generic.js', pristineSha256: '0'.repeat(64) })
+    expect(otherPath.ok).toBe(true)
+    expect(otherPath.collector).toBe('typescript')
+  })
+
+  it('names the binding collector it ran with', () => {
+    const result = patchFile(build030(), { ...record(), ops: adapt(build030()).ops })
+    expect(result.collector).toBe('typescript')
   })
 })
 
@@ -121,6 +175,20 @@ describe('hand-adaptation rules (ZCTX-030RC5)', () => {
     expect(drifted).toBe(false)
     expect(faces.map((face) => face.kind)).toEqual(['ALIVE', 'ALIVE', 'ALIVE'])
     expect(ops).toEqual([...record().ops])
+  })
+
+  it('a declaration the module already carries satisfies ensureImport — never a duplicate binding (review S1)', () => {
+    for (const declaration of ['class SessionLogOffset {}', 'const a = 1, SessionLogOffset = 2;']) {
+      const text = build030([SESSION_IMPORT, declaration])
+      const { ops, faces, drifted } = adapt(text)
+      expect(drifted, declaration).toBe(false)
+      expect(faces.map((face) => face.kind), declaration).toEqual(['ALIVE', 'ALIVE', 'ADAPTED-lastLine'])
+      const patchedText = patchedTextOf(text, ops)
+      expect(patchedText.startsWith('REFUSED'), declaration).toBe(false)
+      // The name is bound exactly once in the pristine module and no import was added.
+      expect(patchedText.includes(ADDED_IMPORT), declaration).toBe(false)
+      expect(topLevelBindings(text).has('SessionLogOffset'), declaration).toBe(true)
+    }
   })
 
   it('the trap build still lands whole: record anchors alive, so the rule alone supplies the import', () => {

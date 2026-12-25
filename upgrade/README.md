@@ -41,7 +41,7 @@ difference was not effort — it was where the tokens went.
 |---|------|---------|-----------|
 | 0 | Guides since the last adapted version | `node upgrade/guide-digest.mjs <app.asar> <fromVersion> --grep "client\|tool\|react\|plugin\|slot\|chat\|context"` | the plugin-relevant guides are read in full |
 | 1 | Consumed-surface contracts | `node upgrade/contract-check.mjs` | no `FAIL`; every `WARN` understood |
-| 2 | Patch anchors | `node patcher/zctx-patch.mjs status` → on drift `reanchor` (see `patcher/README.md`: hand-adaptation rules, patch text face) → simulate on an asar **copy** → `reanchor --accept` | `patch.anchors` PASS for the new shell version |
+| 2 | Patch anchors | `node patcher/zctx-patch.mjs status` → on drift `reanchor` (see `patcher/README.md`: hand-adaptation rules, patch text face) → simulate on an asar **copy** → `reanchor --accept` → `node upgrade/face-on-build.mjs --asar <pristine app.asar>` | `patch.anchors` PASS for the new shell version; `face-on-build` 5/5 on the new build |
 | 3 | Source | `pnpm lint && pnpm test && pnpm build` | all green, `client banner handshake: all checks PASS` |
 | 4 | Deploy to the profile | byte-copy `lib/ dist/ src/` after backing up the previous install to `del/` | tree hashes identical |
 | 5 | Real machine, plugin mode | `node upgrade/verify-desktop.mjs` (launches the app with a DevTools port) | `7/7 PASS` |
@@ -58,10 +58,17 @@ difference was not effort — it was where the tokens went.
 | `contract-check.mjs` | the installed app (patcher status + archive text) | which consumed surface drifted, and which step to redo |
 | `verify-desktop.mjs` | the running desktop webview over the DevTools protocol | entry, panel render, console, host routes, settings save, speech assets — PASS/FAIL |
 | `console-capture.mjs` | the webview's console during a fresh load | the exception behind a blank panel (the host logs it once, then stays silent) |
+| `face-on-build.mjs` | a real `app.asar` or an extracted tree | every patch target of that build patches and passes the patch text face (the unit suite only has fixtures) |
 | `asar-read.mjs` | Electron archive | shared read-only reader for the tools above |
 
 `app.asar` path: `<app dir>/resources/app.asar` (default app dir
-`H:\AiAgent\DeepSeekHarness`, override with `--app-dir` or `ZCTX_APP_DIR`).
+`H:\AiAgent\DeepSeekHarness`, override with `--app-dir` or `ZCTX_APP_DIR`). Real
+builds to run `face-on-build` on: the installed app, the pristine copies the
+patcher keeps under `H:\AiAgent\zctx-backup\<stamp>\app.asar`, and any
+extracted tree. The patcher's binding collector is exact (TypeScript syntax
+tree) wherever the compiler resolves — a dev checkout, the scheduled task — and
+says so in the reanchor report; inside an installed plugin it falls back to a
+line heuristic whose limits are listed in `patcher/zctx-patch.mjs`.
 
 ## What 0.3.0 changed (with the evidence)
 
@@ -71,9 +78,9 @@ difference was not effort — it was where the tokens went.
 | React for client plugins | shared module table | same — `require('react')` is a usable namespace (React 19.3) | guide `react-19-client-runtime`; capture: `namespace=ok`, `createElement('br')` returns an element |
 | A crashed slot entry | — | `SlotErrorBoundary` renders `<div data-slot-error="…">`, logs `slot entry crashed` once, stays failed for the page life | `dsh-client-ui-renderer` source; `data-slot-error="main"` in the DOM |
 | Desktop shell → Host requests | direct loopback HTTP | the shell validates `Origin: dsh-app://app`, then strips `origin`/`host` before forwarding | `forwardWebRequest` in the shell's `lib/main.js` |
-| Host HTTP | unauthenticated | every request signed; external tools get 401 | external `curl` → 401 |
-| Chat preset tools | plugin tools reachable | `tool-registry-native.allow: [web_search, web_fetch]`; other tools answer `UNKNOWN_TOOL` | guide `chat-tools`; `contract-check` → `preset.chat-tools` |
-| Five patch targets | — | two trailing export lines changed; agent-loop stopped importing `SessionLogOffset` (anchors alive, semantics broken) | `reanchor` report; patch text face `dependency-missing` |
+| Host HTTP | unauthenticated | every request needs the desktop credential; a client without it is refused before any plugin route runs | external `curl` to the plugin routes without the credential → `403 {"error":{"type":"forbidden"}}` (the Host's body, not the plugin's), 2026-12-25 on the real device |
+| Chat preset tools | plugin tools reachable | `tool-registry-native.allow: [web_search, web_fetch]`; other tools answer `UNKNOWN_TOOL` | guide `v0.3.0-rc.2/chat-tools`; `contract-check` → `preset.chat-tools` |
+| Five patch targets | — | the two trailing `export { … };` lines drifted (anchors dead); once re-anchored, liveness alone passes a build whose agent-loop no longer imports `SessionLogOffset` | `reanchor` report (2/5 DRIFTED); patch text face `dependency-missing`; `face-on-build` 5/5 on real 0.2.2-rc.3 / 0.2.2-rc.5 / 0.3.0-rc.5 |
 
 ## Known limits on 0.3.0
 
