@@ -73,9 +73,16 @@ dsh plugin add github:zsagi1368/dsh-zcontext
 
    然后重启桌面应用。
 
-验证：设置页出现 **dsh-zcontext** 段（字段见[设置](#install)），会话里 `/zctx` 有应答。**桌面版诚实说明：**桌面组合下的 face 激活已完成探针设计但尚未真机验证（BENCH-L2 登记）——若桌面会话中工具或 status 段未出现，请带 `zctx_status` 输出提 issue；headless 组合已全量验证（见[开发](#development)）。
+验证：设置页出现 **dsh-zcontext** 段（字段见[设置](#install)），会话里 `/zctx` 有应答。**桌面版说明：**在官方桌面应用 **0.3.0-rc.5** 上，桌面组合已完成真机验证——左菜单入口、完整面板、宿主工具注册表列出四个工具、设置保存与宿主路由（`upgrade/verify-desktop.mjs`，真机 7/7，ZCTX-030RC5）。其他桌面版本上 face 激活仍属探针设计；若桌面会话中工具或 status 段未出现，请带 `zctx_status` 输出提 issue。headless 组合已全量验证（见[开发](#development)）。
 
 升级：在桌面 profile 内重复同款 add 或 `pnpm update dsh-zcontext` 后重启应用（桌面 profile 独立维护自己的 packages 与 lockfile，与任何 npm CLI 安装互不共享）。
+
+**支持的宿主版本。** 插件本体已在 `0.3.0-rc.5` 上验证。可选的 base-context 补丁在 `0.2.2-rc.3`（在码锚集）与 `0.2.2-rc.5` / `0.3.0-rc.5`（`patcher/anchors/`）有锚集；未知版本一律拒收，从不猜。0.3.0 起每位桌面用户都该知道两件事：
+
+- **用工具请选标准模式会话。** 0.3.0 起内置*聊天*预设只提供 `web_search` / `web_fetch`（官方指南 `chat-tools`），其余工具调用返回 `UNKNOWN_TOOL`。四个 `zctx_*` 工具送达的是**标准**会话。引导段与 nudge 仍会进入聊天会话，而那里的模型无法据此调用工具。
+- **宿主的每个请求都带签名。** 桌面壳在把请求转发给 Host 之前会校验并剥掉 `Origin`，因此面板的设置保存以"环回套接字 + Origin 缺失或同源"放行（见[安全](#security)）。
+
+官方应用再升级时，适配按 [`upgrade/README.md`](upgrade/README.md) 走——先读官方指南，再 `contract-check`，最后跑真机探针。
 
 <a id="the-four-tools"></a>
 ## 四个工具
@@ -286,6 +293,7 @@ v0.2.0 各段共用同一 schema：
 - **autoFold 的单纪元覆盖边界。** 同一单调纪元内（无 compaction/checkpoint 位移介入），一次已提交折叠会把可达区间压到 `minFoldableTokens` 地板之下——在按 checkpoint 对齐的吸收窗落地之前，每纪元一次折叠是如实的天花板（headless 实测；BENCH-report §12.3）。
 - **没有线缆级兜底。** 折叠只走官方 surface replace 通道。没有请求改写、没有 fetch 代理、没有提示词级截断兜底；通道不可用时，本插件不会退化成 hack 方案。
 - **跨 checkpoint 吸收要求边界对齐。** 折叠窗口吸收更早折叠的 checkpoint 时，窗口必须恰为 `[checkpoint, checkpoint]`；更宽的跨 checkpoint 窗口会被以明确理由拒收。
+- **不能与 billion-context 并用。** `billion-context`（0.1.219）无条件关掉官方 compaction，并把所有 compaction 用途的请求改走它自己的中间件。zcontext 的 preflight（`enforce`/`auto`）把判定溢出的请求交给官方 compaction，autoFold 走的是 `compaction` 用途——装了 billion-context 之后，前者无人接手，后者被错误路由，折叠换不来上游的节省。二者选一；若都要保留，把 zcontext 设为 `preflightMode: observe`。
 - **单会话范围。** `zctx_recall` 与台账都是每会话独立的；不做跨会话检索。
 - **估算器阈值未标定。** `attributionTimeWindowMs=90000`、`cleanSampleFloor=0.6`、`preflightMarginRatio=0.9` 是设计默认值，待真机标定；chars/3 估算器对高密度 CJK 的低估风险是已知隐患。`zctx_status` 会渲染校准统计，作为日后调整的依据——在此之前，`preflightMode: 'enforce'` 仅作 opt-in 高级用法。
 - **wire 域账本只覆盖 zctx 路由会话，且对象级哈希对 harness 边界之下全盲。** harness 域归一化前缀哈希只看得到 harness 事件——pi-ai 或传输栈在该边界之下做的一切（序列化、供应商特有封帧）对它们不可见；wire 域字节哈希看得到真实字节，但只存在于 S2 路由驱动的请求上。这是 v0.2.0 观测能力的诚实天花板，是声明出来的，不是糊过去的。
