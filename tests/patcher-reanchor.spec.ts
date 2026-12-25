@@ -53,6 +53,7 @@ const appClosed = () => 'no' as const
 // ---------------------------------------------------------------------------
 
 const FIX_LLM_PI_AI = [
+  'import { LlmError } from "@deepseek-ai/dsh-llm";',
   '// fixture llm-pi-ai lib/index.js',
   'import { createHash } from "node:crypto";',
   'class PiAdapter {',
@@ -78,6 +79,7 @@ const FIX_LLM_PI_AI = [
 ].join('\n')
 
 const FIX_AGENT_LOOP = [
+  'import { SessionLogOffset } from "@deepseek-ai/dsh-session";',
   '// fixture agent-loop lib/index.js',
   'class ReactLoopAgent {',
   '\tconstructor(loopCtx, id, options, session, lifetimeSignal, lastTurn) {',

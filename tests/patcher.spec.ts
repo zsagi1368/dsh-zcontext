@@ -60,6 +60,7 @@ function freshExtract(asarPath: string, path: string): Buffer {
 const CALL_SITE_LINE = '\t\t\t\t\t...profileOptions(profile, reasoning, apiKey),'
 
 const FIXTURE_LIB = [
+  'import { LlmError } from "@deepseek-ai/dsh-llm";',
   '// fixture lib/index.js — the rc.3 anchor lines embedded verbatim (trimmed)',
   'import { createHash } from "node:crypto";',
   'class PiAdapter {',

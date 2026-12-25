@@ -680,3 +680,30 @@ export function preadaptAnchorSet(args?: {
   updaterIdPath?: string
   localAppData?: string
 }): Promise<PreadaptResult>
+
+// ---- Hand-adaptation rules + patch text face (ZCTX-030RC5) ----
+export function topLevelBindings(text: string): Set<string>
+export const PATCH_TEXT_READS: Record<string, readonly string[]>
+export interface AdaptationRule {
+  replaces?: string
+  kind?: 'lastLine'
+  region?: string
+  ensureImport?: { from: string; name: string }
+}
+export const HAND_ADAPTED_OPS: Record<string, readonly AdaptationRule[]>
+export interface AdaptedFace {
+  kind: 'ALIVE' | 'ADAPTED' | 'ADAPTED-lastLine' | 'ADDED' | 'DRIFTED'
+  anchor: string
+  actual?: number
+  was?: string
+}
+export function adaptOps(
+  text: string,
+  record: ZctxPatchFileEntry,
+  rules?: readonly AdaptationRule[],
+): { ops: ZctxPatchFileEntry['ops']; faces: AdaptedFace[]; drifted: boolean }
+export function patchTextFace(
+  pristine: string,
+  patched: string,
+  entry: ZctxPatchFileEntry,
+): { ok: boolean; problems: { kind: 'name-collision' | 'dependency-missing'; name: string }[] }

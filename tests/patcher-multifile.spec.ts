@@ -51,6 +51,7 @@ const appClosed = () => 'no' as const
 // ---------------------------------------------------------------------------
 
 const FIX_LLM_PI_AI = [
+  'import { LlmError } from "@deepseek-ai/dsh-llm";',
   '// fixture llm-pi-ai lib/index.js',
   'import { createHash } from "node:crypto";',
   'class PiAdapter {',

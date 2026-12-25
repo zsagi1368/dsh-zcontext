@@ -713,6 +713,203 @@ const ZCTX_REGION_COMPACTION_BUDGET = [
   '//#endregion',
 ].join('\n')
 
+// ---------------------------------------------------------------------------
+// Hand-adaptation rules + patch text face (ZCTX-030RC5).
+//
+// Lesson from the first 0.3.0 upgrade: an anchor can be ALIVE while the patch
+// text it carries is broken (the inlined GuardObserver reads SessionLogOffset,
+// which 0.3.0's agent-loop no longer imports — the anchor liveness check could
+// not see it). Two generic mechanisms close the gap; neither touches the
+// in-code SUPPORTED record set:
+//   1. adaptation RULES for the anchors that drift on nearly every official
+//      release (the trailing `export { … };` line) and for module-scope
+//      bindings the inlined text reads (ensureImport). A rule resolves to an
+//      EXACT literal op against the new build, so patch time stays literal
+//      and hash-gated exactly as before.
+//   2. the patch text face: every binding the patch text READS from the
+//      official module scope must exist in the patched text, and none it
+//      DECLARES may already exist in the pristine text. Both checks refuse
+//      loudly (a heuristic miss refuses, never passes).
+// ---------------------------------------------------------------------------
+
+/** Column-0 binding scanner for the un-minified tsc bundles the set targets. */
+export function topLevelBindings(text) {
+  const names = new Set()
+  const importNames = (list) => {
+    for (const part of list.split(',')) {
+      const match = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part)
+      if (match) names.add(match[2] ?? match[1])
+    }
+  }
+  let inBlock = false
+  let inTemplate = false
+  for (let line of text.split('\n')) {
+    if (inBlock) {
+      const end = line.indexOf('*/')
+      if (end < 0) continue
+      line = line.slice(end + 2)
+      inBlock = false
+    }
+    const open = line.indexOf('/*')
+    if (open >= 0 && !line.slice(0, open).includes('"') && !line.slice(0, open).includes("'")) {
+      if (!line.slice(open + 2).includes('*/')) {
+        inBlock = true
+        line = line.slice(0, open)
+      }
+    }
+    if (inTemplate) {
+      if (line.includes('`')) inTemplate = false
+      continue
+    }
+    // An odd number of backticks opens a multi-line template literal: the
+    // code before the first backtick still counts, the rest of the literal
+    // does not.
+    if ((line.match(/`/g) ?? []).length % 2 === 1) {
+      inTemplate = true
+      line = line.slice(0, line.indexOf('`'))
+    }
+    if (!/^\S/.test(line)) continue
+    let match = /^import\s+\{([^}]*)\}\s*from\s*["']/.exec(line)
+    if (match) {
+      importNames(match[1])
+      continue
+    }
+    match = /^import\s+([\w$]+)\s*(?:,\s*\{([^}]*)\})?\s*from\s*["']/.exec(line)
+    if (match) {
+      names.add(match[1])
+      if (match[2]) importNames(match[2])
+      continue
+    }
+    match = /^import\s+\*\s+as\s+([\w$]+)\s+from\s*["']/.exec(line)
+    if (match) {
+      names.add(match[1])
+      continue
+    }
+    match = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s*\*?|class|const|let|var)\s+([\w$]+)/.exec(line)
+    if (match) {
+      names.add(match[1])
+      continue
+    }
+    match = /^(?:export\s+)?(?:const|let|var)\s+\{([^}]*)\}/.exec(line)
+    if (match) {
+      importNames(match[1])
+      continue
+    }
+    match = /^export\s*\{([^}]*)\}\s*;?\s*$/.exec(line)
+    if (match) importNames(match[1])
+  }
+  return names
+}
+
+/**
+ * Module-scope bindings the patch text READS from the official bundle.
+ * Hand-kept: hunks inside functions rely on function scope (options, info,
+ * header, …), which the liveness of their multi-line anchors covers.
+ */
+export const PATCH_TEXT_READS = {
+  'dsh/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js': ['createHash', 'LlmError'],
+  'dsh/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js': ['SessionLogOffset'],
+  'dsh/node_modules/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js': ['codePointLength', 'PRUNE_MARKER'],
+}
+
+/** Names one op introduces at column 0 (replacement bindings minus anchor bindings). @internal */
+function opDeclaredNames(op) {
+  const before = topLevelBindings(op.anchor)
+  return [...topLevelBindings(op.replacement)].filter((name) => !before.has(name))
+}
+
+/**
+ * The patch text face of one target: no declared name may collide with the
+ * pristine module scope, every read binding must exist in the patched scope.
+ */
+export function patchTextFace(pristine, patched, entry) {
+  const problems = []
+  const before = topLevelBindings(pristine)
+  for (const name of new Set(entry.ops.flatMap(opDeclaredNames))) {
+    if (before.has(name)) problems.push({ kind: 'name-collision', name })
+  }
+  const after = topLevelBindings(patched)
+  for (const name of PATCH_TEXT_READS[entry.targetPath] ?? []) {
+    if (!after.has(name)) problems.push({ kind: 'dependency-missing', name })
+  }
+  return { ok: problems.length === 0, problems }
+}
+
+/**
+ * Adaptation rules per target, tried ONLY when the record op they replace is
+ * dead (count ≠ 1) in the new build, or — for rules without `replaces` —
+ * always (additive; a no-op when the build already satisfies them).
+ *   { replaces, kind: 'lastLine', region }  the trailing `export { … };` line
+ *                                            carries `region` before it
+ *   { ensureImport: { from, name } }         the inlined text reads `name`
+ */
+export const HAND_ADAPTED_OPS = {
+  'dsh/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js': [
+    { replaces: 'export { Config, PiAiAdapter, apply, inject, name, recordKeyFor, supportedProtocols };', kind: 'lastLine', region: ZCTX_REGION_LLM_PI_AI_GUARD },
+  ],
+  'dsh/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js': [
+    { replaces: 'export { AgentLoop, AgentLoop as default, CONFIGURED_AGENT_IDENTITIES_KEY, DEFAULT_MAX_PARALLEL_TOOL_CALLS };', kind: 'lastLine', region: ZCTX_REGION_AGENT_LOOP_GUARD },
+    { ensureImport: { from: '@deepseek-ai/dsh-session', name: 'SessionLogOffset' } },
+  ],
+}
+
+const LAST_EXPORT_LINE = /^export \{[^\n]*\};$/
+
+/** Resolve one rule against a build. undefined = cannot adapt (drift); null = satisfied already. */
+function applyAdaptationRule(text, rule) {
+  if (rule.kind === 'lastLine') {
+    const lines = text.replace(/\n+$/, '').split('\n')
+    const last = lines[lines.length - 1]
+    if (!LAST_EXPORT_LINE.test(last) || countOccurrences(text, last) !== 1) return undefined
+    return { anchor: last, replacement: `${rule.region}\n${last}` }
+  }
+  const { from, name } = rule.ensureImport
+  const importLine = new RegExp(`^import \\{([^}]*)\\} from "${from.replaceAll('.', '\\.')}";$`, 'm')
+  const anyImport = new RegExp(`^import \\{[^}]*\\b${name}\\b[^}]*\\} from "[^"]+";$`, 'm')
+  if (anyImport.test(text)) return null
+  const lines = text.split('\n').filter((line) => importLine.test(line))
+  if (lines.length !== 1) return undefined
+  const existing = /^import \{([^}]*)\} from /.exec(lines[0])[1].trim()
+  return { anchor: lines[0], replacement: `import { ${[name, ...existing.split(',').map((item) => item.trim()).filter(Boolean)].join(', ')} } from "${from}";` }
+}
+
+/**
+ * Adapt one target's record ops to a new build. Every produced op is an
+ * exact literal op; `drifted` is true when any record op stayed dead.
+ */
+export function adaptOps(text, record, rules = []) {
+  const ops = []
+  const faces = []
+  for (const op of record.ops) {
+    const actual = countOccurrences(text, op.anchor)
+    if (actual === 1) {
+      ops.push(op)
+      faces.push({ kind: 'ALIVE', anchor: op.anchor, actual })
+      continue
+    }
+    const rule = rules.find((candidate) => candidate.replaces === op.anchor)
+    const adapted = rule === undefined ? undefined : applyAdaptationRule(text, rule)
+    if (adapted === undefined) {
+      faces.push({ kind: 'DRIFTED', anchor: op.anchor, actual })
+      continue
+    }
+    ops.push(adapted)
+    faces.push({ kind: rule.kind === 'lastLine' ? 'ADAPTED-lastLine' : 'ADAPTED', anchor: adapted.anchor, was: op.anchor })
+  }
+  for (const rule of rules.filter((candidate) => candidate.replaces === undefined)) {
+    const op = applyAdaptationRule(text, rule)
+    if (op === undefined) {
+      faces.push({ kind: 'DRIFTED', anchor: `ensureImport ${rule.ensureImport.name} from ${rule.ensureImport.from}`, actual: 0 })
+      continue
+    }
+    if (op !== null) {
+      ops.push(op)
+      faces.push({ kind: 'ADDED', anchor: op.anchor })
+    }
+  }
+  return { ops, faces, drifted: faces.some((face) => face.kind === 'DRIFTED') }
+}
+
 export const SUPPORTED = {
   '0.2.2-rc.3': {
     shellPackage: '@deepseek-ai/dsh-desktop',
@@ -1305,6 +1502,16 @@ export function patchFile(text, fileEntry) {
   }
   if (countOccurrences(patched, fileEntry.presenceMarker) === 0) {
     return { ok: false, reason: 'post-patch presence marker absent — patch text incomplete, refusing' }
+  }
+  // Patch text face (ZCTX-030RC5): live anchors can still carry broken text.
+  if (fileEntry.targetPath !== undefined) {
+    const face = patchTextFace(text, patched, fileEntry)
+    if (!face.ok) {
+      return {
+        ok: false,
+        reason: `patch text face refused — ${face.problems.map((problem) => `${problem.kind}: ${problem.name}`).join(', ')}`,
+      }
+    }
   }
   return { ok: true, text: patched, byteLength: Buffer.byteLength(patched, 'utf8') }
 }
@@ -2580,48 +2787,70 @@ export function reanchorAnchorSet(options) {
       step('patched input', 'refused', `${file.targetPath}: presence marker occurs ${markerCount} time(s) — this build is ALREADY PATCHED; reanchor classifies the PRISTINE face only (restore first or use an unpatched build)`)
       return { ok: false, refused: true, ...report, newVersion }
     }
-    const opFaces = file.ops.map((op) => ({ anchor: op.anchor, expected: 1, actual: countOccurrences(text, op.anchor) }))
-    classifications.push({ file, text, newSha, opFaces, alive: opFaces.every((op) => op.actual === op.expected) })
+    // Hand adaptation (ZCTX-030RC5): record ops that are dead fall back to
+    // the adaptation rules; every produced op is an exact literal op. The
+    // simulated patchFile run is also the patch text face gate.
+    const adapted = adaptOps(text, file, HAND_ADAPTED_OPS[file.targetPath] ?? [])
+    const simulated = adapted.drifted
+      ? undefined
+      : patchFile(text, { ...file, ops: adapted.ops, pristineSha256: newSha })
+    classifications.push({ file, text, newSha, adapted, simulated, alive: !adapted.drifted && simulated?.ok === true })
   }
 
-  // 5. Report the classification; a single DRIFTED target kills the
-  //    candidate (never guessing anchors) and yields analysis materials.
-  const drifted = classifications.filter((candidate) => !candidate.alive)
+  // 5. Report the classification; a single DRIFTED or face-refused target
+  //    kills the candidate (never guessing anchors, never landing text whose
+  //    dependencies the new build lacks) and yields analysis materials.
+  const refused = classifications.filter((candidate) => !candidate.alive)
   report.classification = classifications.map((candidate) => ({
     target: candidate.file.targetPath,
     oldPristineSha256: candidate.file.pristineSha256,
     newSha256: candidate.newSha,
-    class: candidate.alive ? 'ALIVE' : 'DRIFTED',
-    ops: candidate.opFaces,
+    class: candidate.alive
+      ? (candidate.adapted.faces.every((face) => face.kind === 'ALIVE') ? 'ALIVE' : 'ADAPTED')
+      : candidate.adapted.drifted ? 'DRIFTED' : 'FACE-REFUSED',
+    ops: candidate.adapted.faces.map((face) => ({
+      anchor: face.anchor,
+      kind: face.kind,
+      expected: 1,
+      actual: countOccurrences(candidate.text, face.anchor),
+      ...(face.was === undefined ? {} : { was: face.was }),
+    })),
+    ...(candidate.simulated?.ok === false ? { face: candidate.simulated.reason } : {}),
   }))
-  if (drifted.length > 0) {
-    step('anchor classification', 'refused', `${drifted.length}/${classifications.length} target(s) DRIFTED — candidate set NOT produced (never guessing anchors)`)
-    report.driftedMaterials = drifted.map((candidate) => ({
+  if (refused.length > 0) {
+    const driftedCount = refused.filter((candidate) => candidate.adapted.drifted).length
+    step('anchor classification', 'refused', `${driftedCount}/${classifications.length} target(s) DRIFTED, ${refused.length - driftedCount} patch-text-face refused — candidate set NOT produced (never guessing anchors)`)
+    report.driftedMaterials = refused.map((candidate) => ({
       target: candidate.file.targetPath,
       newSha256: candidate.newSha,
       oldPristineSha256: candidate.file.pristineSha256,
-      ops: candidate.opFaces.map((op) => ({
-        ...op,
-        ...(op.actual === 0 ? anchorTraceMaterial(candidate.text, op.anchor) : {}),
+      ...(candidate.simulated?.ok === false ? { face: candidate.simulated.reason } : {}),
+      ops: candidate.adapted.faces.filter((face) => face.kind === 'DRIFTED').map((face) => ({
+        anchor: face.was ?? face.anchor,
+        expected: 1,
+        actual: face.actual,
+        ...(face.actual === 0 ? anchorTraceMaterial(candidate.text, face.was ?? face.anchor) : {}),
       })),
     }))
-    report.recovery = 'adapt the dead anchors BY HAND against the new build (materials above: new/old SHA-256, expected-vs-actual counts, trace context), then re-run reanchor on the adapted probe entry'
+    report.recovery = 'add or adjust a hand-adaptation rule in HAND_ADAPTED_OPS (or adapt the region text) BY HAND against the new build, re-run the tests, then re-run reanchor'
     return { ok: false, refused: true, ...report, newVersion }
   }
-  step('anchor classification', 'ok', `5/5 targets ALIVE — anchors inherited verbatim, pristineSha256 updated to the new build's bytes`)
+  const adaptedTargets = report.classification.filter((entry) => entry.class === 'ADAPTED')
+  const adaptationNotes = adaptedTargets.flatMap((entry) => entry.ops.filter((op) => op.kind !== 'ALIVE').map((op) => `${entry.target.split('/').at(-3)}:${op.kind}`))
+  step('anchor classification', 'ok', `${classifications.length}/${classifications.length} targets OK (${adaptedTargets.length} via hand-adaptation rules${adaptationNotes.length === 0 ? '' : ` [${adaptationNotes.join(', ')}]`}); exact literal ops, patch text face passed, pristineSha256 updated to the new build's bytes`)
 
   // 6. The candidate data anchor set (same shape as the in-code entry + the
   //    metadata fields), validated by the SAME validator the loader uses.
   const candidate = {
     anchorSetVersion: PATCH_SET_VERSION,
     generatedAt: new Date().toISOString(),
-    sourceReport: `reanchor: anchors of ${PATCH_SET_VERSION} (built on 0.2.2-rc.3) re-validated against build ${newVersion} at ${appDir}; 5/5 anchors ALIVE (count==1), pristineSha256 updated to the new bytes; read-only extraction`,
+    sourceReport: `reanchor: anchors of ${PATCH_SET_VERSION} (built on 0.2.2-rc.3) re-validated against build ${newVersion} at ${appDir}; ${classifications.length}/${classifications.length} targets OK (${adaptedTargets.length} via hand-adaptation rules${adaptationNotes.length === 0 ? '' : ` [${adaptationNotes.join(', ')}]`}); exact literal ops, patch text face passed, pristineSha256 updated to the new bytes; read-only extraction`,
     shellPackage: probeEntry.shellPackage,
     files: classifications.map((entry) => ({
       targetPath: entry.file.targetPath,
       pristineSha256: entry.newSha,
       presenceMarker: entry.file.presenceMarker,
-      ops: entry.file.ops,
+      ops: entry.adapted.ops,
     })),
   }
   const check = validateAnchorSetData(candidate, probeFiles.map((file) => file.targetPath))
