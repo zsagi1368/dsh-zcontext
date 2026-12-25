@@ -9,10 +9,10 @@
  * function" left the panel blank. The shared module table's `require('react')`
  * is a proper namespace on both hosts; every path here is crash-free.
  */
-import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { clientSourceDigest } from '../tsdown.config'
 import {
   applyWith,
   createPanelComponent,
@@ -139,16 +139,22 @@ describe('the loader entry owns its second argument (ZCTX-030RC5)', () => {
     expect(ctx.registered.map((entry) => `${entry.name}:${entry.key}`)).toEqual(['settings.section:dsh-zcontext-summary'])
   })
 
-  it('the committed client bundle was built from the CURRENT client source (source and bundle sync marker)', () => {
+  it('the committed client bundle was built from the CURRENT client sources — the entry AND its local imports (source↔bundle sync marker)', () => {
     // The shipped-bundle test below reads the COMMITTED dist/client.cjs and so
     // stays green on a stale artifact (review ZCTX-030RC5 S5). tsdown.config.ts
-    // writes the client source's SHA-256 (line endings normalized) on the
-    // bundle's second line; recompute it here.
-    const source = readFileSync(fileURLToPath(new URL('../src/client/index.ts', import.meta.url)), 'utf8').replace(/\r\n/g, '\n')
+    // writes the digest of the client source closure (line endings normalized)
+    // on the bundle's second line and the file list on the third; recompute both
+    // with the SAME function. The entry alone was not enough: `../ui/i18n.ts`
+    // is bundled too, and an i18n-only change has to move the marker (review N2).
     const bundle = readFileSync(fileURLToPath(new URL('../dist/client.cjs', import.meta.url)), 'utf8')
-    const marker = bundle.match(/^\/\/ zctx-client-source-sha256: ([0-9a-f]{64})$/m)?.[1]
-    if (marker === undefined) throw new Error('dist/client.cjs has no source marker: the artifact predates the marker or was not produced by the current bundler config')
-    expect(marker).toBe(createHash('sha256').update(source).digest('hex'))
+    const lines = bundle.split('\n')
+    const marker = (lines[1] ?? '').match(/^\/\/ zctx-client-source-sha256: ([0-9a-f]{64})$/)?.[1]
+    if (marker === undefined) throw new Error('dist/client.cjs line 2 is not the source marker: the artifact predates the marker or was not produced by the current bundler config')
+    const listed = (lines[2] ?? '').match(/^\/\/ zctx-client-source-files: (.+)$/)?.[1]
+    const digest = clientSourceDigest()
+    expect(digest.files).toContain('src/ui/i18n.ts')
+    expect(marker).toBe(digest.sha256)
+    expect(listed).toBe(digest.files.join(' '))
   })
 
   it('the SHIPPED bundle under the real 0.3.0 loader call — apply(ctx, { providers }) with provider handles — registers AND renders card, panel and entry', () => {

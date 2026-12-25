@@ -39,8 +39,11 @@ in `upgrade/README.md`).
   whose declared names collide (`dependency-missing` / `name-collision`). The
   face's binding collector is exact (TypeScript syntax tree) wherever the
   compiler resolves and reports itself; the line heuristic used elsewhere has
-  its limits listed in the source. `upgrade/face-on-build.mjs` runs the face on
-  real builds: 5/5 on 0.2.2-rc.3, 0.2.2-rc.5 and 0.3.0-rc.5.
+  its limits listed in the source. The collector is itself type-checked
+  against the pinned compiler by the suite (a re-export binds nothing in the
+  re-exporting module), and only an op at column 0 of its line can declare a
+  module-scope name — hunks inside a function body cannot. `upgrade/face-on-build.mjs`
+  runs the face on real builds: 5/5 on 0.2.2-rc.3, 0.2.2-rc.5 and 0.3.0-rc.5.
 
 ### Added
 
@@ -54,9 +57,11 @@ in `upgrade/README.md`).
   silently crashed slot entry), `face-on-build` (the patch text face on real
   build bytes), `asar-read`.
 - **Source↔bundle sync marker.** `dist/client.cjs` carries the SHA-256 of the
-  client source it was built from (line endings normalized); a test recomputes
-  it, so a client source change without `pnpm build` fails the suite instead of
-  shipping a stale bundle.
+  client sources it was built from — the entry plus every local module it
+  imports (`src/client/index.ts`, `src/ui/i18n.ts`; the list is on the bundle's
+  third line), line endings normalized. A test recomputes the digest with the
+  same function the bundler config uses, so a change to any of those files
+  without `pnpm build` fails the suite instead of shipping a stale bundle.
 
 ### Documented
 

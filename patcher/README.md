@@ -233,9 +233,21 @@ ReferenceError）。也就是说，末行一旦重新落位，**仅看锚串存�
    - **两个方向不对称**：读绑定"收集器没看见"一定拒收（漏判不会放行）；而原文件里
      "收集器没看见的声明"查不出撞名。所以绑定收集在能解析到 TypeScript 编译器时走
      **语法树精确收集**（开发检出、计划任务环境；一条 `var` 的每个声明符、解构模式、
-     `export { local as alias }` 只算本地名、`export … from` 不算绑定），否则退回行级
-     启发式（例如装进 profile 的插件副本），其已知局限列在 `heuristicTopLevelBindings`
-     处，`reanchor` 报告与 `patchFile` 结果都会写明用的是哪一种。
+     `export { local as alias }` 只算本地名、`export … from "m"` 在本模块不绑定任何名字——
+     按 AST 节点的 `moduleSpecifier` 判定），否则退回行级启发式（例如装进 profile 的插件
+     副本），其已知局限列在 `heuristicTopLevelBindings` 处，`reanchor` 报告与 `patchFile`
+     结果都会写明用的是哪一种。精确收集器是按属性名读 AST 的普通 JS，所以测试
+     `tests/patcher-collector-types.spec.ts` 会把它抽出来对照锁定的编译器做类型检查：
+     写错属性名 = 测试失败（而不是静默把转导出当成绑定）。
+   - **撞名检查只看顶格的 op**：只有匹配位置位于所在行第 0 列（行首无缩进）的 op 才可能
+     声明模块作用域绑定；缩进的 op 位于函数/类体内部，其文本里的声明属于那个作用域，
+     不参与撞名检查（否则会对真实构建误报 `name-collision`）。残留：缩进的 op 若在越过
+     外层花括号之后写出行首声明，不在本检查内——已落地的 op 没有这种形态。
+   - **补丁执行时用的是哪种收集器**：`patch` / `auto` 的 `anchor patch` 一步会写明
+     （例如 `patch text face passed (binding collector: heuristic)`），也写进返回的报告
+     （`bindingCollectors`）。装进 profile 的插件副本里没有编译器，所以那里是行级启发式；
+     这可以接受，因为补丁落盘的字节被前一步 `anchor hash gate` 钉死——必须逐文件等于锚集
+     记录的原始哈希，也就是 `reanchor` 在能解析到编译器的环境里用精确收集器验证过的那批字节。
    - 在真实构建上验证：`node upgrade/face-on-build.mjs --asar <app.asar>`（0.2.2-rc.3、
      0.2.2-rc.5、0.3.0-rc.5 均已 5/5 通过）。
 

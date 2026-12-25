@@ -191,6 +191,8 @@ export interface PatchAsarResult {
   readonly appDir: string
   readonly asarPath: string
   readonly steps: readonly PatchStep[]
+  /** Which binding collector(s) the patch text face ran with; absent when no target carries a face. */
+  readonly bindingCollectors?: readonly BindingCollector[]
   readonly shellVersion?: string
   readonly backup?: { readonly dir: string; readonly asarSha256: string; readonly markerBackedUp: boolean }
   /** First target's before/after (v0.1 face; the per-file list is `files`). */

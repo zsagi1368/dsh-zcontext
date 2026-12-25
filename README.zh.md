@@ -73,7 +73,7 @@ dsh plugin add github:zsagi1368/dsh-zcontext
 
    然后重启桌面应用。
 
-验证：设置页出现 **dsh-zcontext** 段（字段见[设置](#install)），会话里 `/zctx` 有应答。**桌面版说明：**在官方桌面应用 **0.3.0-rc.5** 上，桌面组合已完成真机验证——左菜单入口、完整面板、宿主工具注册表列出四个工具、设置保存与宿主路由（`upgrade/verify-desktop.mjs`，真机 7/7，ZCTX-030RC5）。其他桌面版本上 face 激活仍属探针设计；若桌面会话中工具或 status 段未出现，请带 `zctx_status` 输出提 issue。headless 组合已全量验证（见[开发](#development)）。
+验证：设置页出现 **dsh-zcontext** 段（字段见[设置](#install)），会话里 `/zctx` 有应答。**桌面版说明：**在官方桌面应用 **0.3.0-rc.5** 上，桌面组合已完成真机验证——左菜单入口、完整面板、宿主工具注册表列出四个工具、设置保存与宿主路由（`upgrade/verify-desktop.mjs`，真机 7/7，ZCTX-030RC5）。这些探针不发送模型请求：真实对话不在其覆盖内，可选补丁的请求期路径未经它们验证（见 `upgrade/README.md` 的*已知限制*）。其他桌面版本上 face 激活仍属探针设计；若桌面会话中工具或 status 段未出现，请带 `zctx_status` 输出提 issue。headless 组合已全量验证（见[开发](#development)）。
 
 升级：在桌面 profile 内重复同款 add 或 `pnpm update dsh-zcontext` 后重启应用（桌面 profile 独立维护自己的 packages 与 lockfile，与任何 npm CLI 安装互不共享）。
 
@@ -302,7 +302,7 @@ v0.2.0 各段共用同一 schema：
 ## 安全
 
 - **零网络、零遥测。** 本插件不打开任何 socket、不上报任何指标；没有 analytics、没有崩溃上报、没有回连。
-- **面板路由的授权**（`/zctx-ui/api/*`）：读操作接受运行时的 bridge token、同源请求或 loopback socket；唯一的写路由要求 token，或 loopback socket 且 `Origin` 同源或缺失。接受缺失 `Origin` 的分支，是因为 0.3.0 桌面壳在校验之后会剥掉该头，而且 0.3.0 上宿主自己的凭据检查位于每条路由之前（完整推理见[实时 UI 面板](#realtime-ui)的*授权*一段）。**已知限制，非本次引入：**同源分支是把 `Origin` 与 `Host` 头相比较，所以在没有上游检查的宿主上，DNS 重绑定页面可以满足它；它能触及的只有本地覆盖配置与只读快照。
+- **面板路由的授权**（`/zctx-ui/api/*`）：读操作接受运行时的 bridge token、同源请求或 loopback socket；唯一的写路由要求 token，或 loopback socket 且 `Origin` 同源或缺失。接受缺失 `Origin` 的分支，是因为 0.3.0 桌面壳在校验之后会剥掉该头，而且 0.3.0 上宿主自己的凭据检查位于每条路由之前（完整推理见[实时 UI 面板](#realtime-ui)的*授权*一段）。**已知限制，非本次引入：**同源分支是把 `Origin` 与 `Host` 头相比较，所以在没有上游检查的宿主上，DNS 重绑定页面可以满足它；它能触及的只有本地覆盖配置与只读快照。本次发布保持原样；是否收紧“缺失 `Origin`”这一分支，是留给仓库所有者的未决事项（ZCTX-030RC5）。
 - **会话数据留在本地。** 全部折叠状态都在本地会话日志（harness 自己的存储）里。插件保有零个独立数据文件；内存台账靠扫描该日志重建。
 - **模型伪造防御。** 模型无法「声称」一次没有发生的折叠：每次提交都经服务端验证（保护区、连续性、净缩门、摘要长度窗、原子批次），提交走 harness 自己的会话 append，模型看到的回执是原生 tool result——不是模型渲染的文本。
 - **折叠提交互斥。** 四个工具都不声明 `isConcurrencySafe`；缺省即官方的独占屏障语义，这正是提交路径的互斥前提。

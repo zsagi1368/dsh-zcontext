@@ -743,8 +743,9 @@ const ZCTX_REGION_COMPACTION_BUDGET = [
  * EXACT whenever the TypeScript compiler resolves from this file (a dev
  * checkout, the scheduled task): every top-level binding is read from the
  * syntax tree — all declarators of one `var`, destructuring patterns,
- * `export { local as exported }` (the LOCAL name binds), `export … from`
- * (binds nothing). Elsewhere (the copy inside an installed plugin) a line
+ * `export { local as exported }` (the LOCAL name binds) and `export … from`
+ * (binds nothing here: the module is on `moduleSpecifier`). Elsewhere (the
+ * copy inside an installed plugin) a line
  * heuristic is used; `collector` says which one ran.
  *
  * @returns {{ names: Set<string>, collector: 'typescript' | 'heuristic' }}
@@ -792,13 +793,17 @@ function loadExactCollector() {
           || ts.isInterfaceDeclaration(statement)
         ) {
           if (statement.name !== undefined && ts.isIdentifier(statement.name)) names.add(statement.name.text)
-        } else if (
-          ts.isExportDeclaration(statement)
-          && statement.exportClause !== undefined
-          && ts.isNamedExports(statement.exportClause)
-          && statement.moduleSource === undefined
-        ) {
-          for (const element of statement.exportClause.elements) names.add((element.propertyName ?? element.name).text)
+        } else if (ts.isExportDeclaration(statement)) {
+          // `export … from "m"` binds nothing in THIS module: every element
+          // is an alias of the other module's export, not a local binding. The
+          // module reference is `moduleSpecifier` — a guard on a name the node
+          // does not have is always true and turns re-exports into phantom
+          // bindings (review ZCTX-030RC5 N1). The collector is type-checked
+          // against the pinned compiler by the suite, so a wrong property
+          // name fails a test instead of failing open.
+          const clause = statement.exportClause
+          if (statement.moduleSpecifier !== undefined || statement.isTypeOnly || clause === undefined || !ts.isNamedExports(clause)) continue
+          for (const element of clause.elements) if (!element.isTypeOnly) names.add((element.propertyName ?? element.name).text)
         }
       }
       return names
@@ -958,10 +963,34 @@ export const PATCH_TEXT_READS = {
   'dsh/node_modules/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js': ['codePointLength', 'PRUNE_MARKER'],
 }
 
-/** Names one op introduces at column 0 (replacement bindings minus anchor bindings). @internal */
+/** Names one op's replacement binds beyond what its anchor bound. @internal */
 function opDeclaredNames(op) {
   const before = topLevelBindings(op.anchor)
   return [...topLevelBindings(op.replacement)].filter((name) => !before.has(name))
+}
+
+/**
+ * Whether an op can declare a MODULE-scope binding: only when its occurrence
+ * is the first character of its line (column 0). The tsc bundles indent
+ * everything nested, so an occurrence after indentation sits inside a function
+ * or class body and whatever its text declares lives in that scope — the
+ * exact collector is indentation-blind and counted it, refusing real builds
+ * with a misleading `name-collision` (review ZCTX-030RC5 N3). The indentation
+ * is measured on the LINE, not on the match: an anchor that carries its own
+ * indentation begins the match right after the newline. An anchor that is not
+ * found is treated as column 0: the collision check runs rather than skips.
+ * Residual: a nested op that writes a declaration at column 0 PAST its
+ * enclosing brace is outside this check — no landed op has that shape (the
+ * landed nested ops only close their enclosing structure at column 0).
+ */
+function declaresAtModuleScope(pristine, op) {
+  const at = pristine.indexOf(op.anchor)
+  if (at < 0) return true
+  const lineStart = pristine.lastIndexOf('\n', at - 1) + 1
+  if (lineStart !== at) return false
+  let column = 0
+  while (pristine[lineStart + column] === ' ' || pristine[lineStart + column] === '\t') column++
+  return column === 0
 }
 
 /**
@@ -971,9 +1000,14 @@ function opDeclaredNames(op) {
 export function patchTextFace(pristine, patched, entry) {
   const problems = []
   const before = topLevelBindingsDetailed(pristine)
-  for (const name of new Set(entry.ops.flatMap(opDeclaredNames))) {
-    if (before.names.has(name)) problems.push({ kind: 'name-collision', name })
+  const colliding = new Set()
+  for (const op of entry.ops) {
+    if (!declaresAtModuleScope(pristine, op)) continue
+    for (const name of opDeclaredNames(op)) {
+      if (before.names.has(name)) colliding.add(name)
+    }
   }
+  for (const name of colliding) problems.push({ kind: 'name-collision', name })
   const after = topLevelBindingsDetailed(patched)
   for (const name of PATCH_TEXT_READS[entry.targetPath] ?? []) {
     if (!after.names.has(name)) problems.push({ kind: 'dependency-missing', name })
@@ -2425,16 +2459,27 @@ export async function patchAsar(options) {
   // Pure text patches (op-list application; anchor uniqueness asserts inside).
   const patchedFiles = []
   let addedBytes = 0
+  // Which binding collector the patch text face ran with (review N4): exact
+  // where the TypeScript compiler resolves from this file, a line heuristic
+  // inside an installed plugin. Either way the bytes are pinned by the hash
+  // gate above to the ones `reanchor` validated.
+  const collectors = new Set()
   for (const entry of fileTexts) {
     const patched = patchFile(entry.text, entry.file)
     if (!patched.ok) {
       step('anchor patch', 'refused', `${entry.file.targetPath}: ${patched.reason}`)
       return { ok: false, refused: true, ...report, shellVersion }
     }
+    if (patched.collector !== undefined) collectors.add(patched.collector)
     addedBytes += patched.byteLength - Buffer.byteLength(entry.text, 'utf8')
     patchedFiles.push({ targetPath: entry.file.targetPath, patchedText: patched.text, before: entry.sha256, after: sha256Hex(Buffer.from(patched.text, 'utf8')) })
   }
-  step('anchor patch', 'ok', `${patchedFiles.length} files patched, +${addedBytes} B total`)
+  report.bindingCollectors = [...collectors]
+  step(
+    'anchor patch',
+    'ok',
+    `${patchedFiles.length} files patched, +${addedBytes} B total, patch text face passed (binding collector: ${collectors.size === 0 ? 'n/a' : [...collectors].join(' + ')})`,
+  )
 
   // Backup FIRST (§5): copy + hash-verify before any modification.
   let backup

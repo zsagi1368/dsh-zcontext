@@ -105,6 +105,30 @@ describe('top-level binding collectors (ZCTX-030RC5)', () => {
     }
   })
 
+  it('both collectors: `export … from "m"` binds nothing in THIS module — a re-exported name is not a local binding (review N1)', () => {
+    // The exact collector judged this by a property the AST node does not have, so every re-export counted as a binding.
+    const reExports = [
+      'export { SessionLogOffset } from "@deepseek-ai/dsh-session";',
+      'export type { SessionLogOffset } from "@deepseek-ai/dsh-session";',
+      'export { type SessionLogOffset, other } from "@deepseek-ai/dsh-session";',
+      'export { SessionLogOffset as default } from "@deepseek-ai/dsh-session";',
+    ]
+    for (const line of reExports) {
+      for (const names of [topLevelBindings(line), heuristicTopLevelBindings(line)]) expect([...names], line).toEqual([])
+    }
+    for (const line of ['export * from "y";', 'export * as ns from "y";']) {
+      // `export * as ns` exports a namespace of "y"; it declares no local `ns` here.
+      expect([...topLevelBindings(line)], line).toEqual([])
+    }
+  })
+
+  it('exact collector: without a module, a type-only element of `export { … }` is not a value binding', () => {
+    const names = topLevelBindings('const local = 1;\nexport { type local as Shape, local };\nexport type { local as Other };')
+    expect(names.has('local')).toBe(true)
+    // `Other` is type-only; `Shape` is an export alias (the local is `local`).
+    for (const alias of ['Shape', 'Other']) expect(names.has(alias), alias).toBe(false)
+  })
+
   it('the exact collector runs wherever the TypeScript compiler resolves and reads the syntax tree', () => {
     const text = 'class Wrapped {\n\tmethod() {\n\t\tconst inner = 1;\n\t}\n}\nvar a = 1, SessionLogOffset = 2;\nconst s = "const fake = 1";\n'
     expect(topLevelBindingsDetailed(text).collector).toBe('typescript')
@@ -132,6 +156,33 @@ describe('patch text face (ZCTX-030RC5)', () => {
     expect(result.ok).toBe(false)
     expect(result.ok === false && result.reason).toContain('name-collision: verifyMonotonic')
     expect(patchTextFace(collision, collision, { ...record(), ops }).problems.map((problem) => `${problem.kind}: ${problem.name}`)).toContain('name-collision: verifyMonotonic')
+  })
+
+  it('refuses a build that only RE-EXPORTS the read name — a re-export is not a local binding (review N1)', () => {
+    const text = build030([SESSION_IMPORT, 'export { SessionLogOffset } from "@deepseek-ai/dsh-session";'], OLD_EXPORT)
+    const recordResult = patchFile(text, record())
+    expect(recordResult.ok).toBe(false)
+    expect(recordResult.ok === false && recordResult.reason).toContain('dependency-missing: SessionLogOffset')
+    // The rule still supplies the import: an import next to a re-export of the same name is legal.
+    const { ops } = adapt(text)
+    expect(ops.at(-1)).toEqual({ anchor: SESSION_IMPORT, replacement: ADDED_IMPORT })
+    const patched = patchFile(text, { ...record(), ops })
+    expect(patched.ok).toBe(true)
+  })
+
+  it('an op inside a function body cannot declare at module scope — a same-named module binding is not a collision (review N3)', () => {
+    const pristine = ['const guardSink = () => 1;', 'function run(info) {', '\treturn info;', '}', ''].join('\n')
+    // An anchor that carries its own indentation: the match starts right after the newline, so "starts the line" is not enough.
+    const inFunction = { anchor: '\treturn info;', replacement: '\tconst guardSink = (value) => value;\n\treturn guardSink(info);' }
+    const atColumn0 = { anchor: 'function run(info) {', replacement: 'const guardSink = (value) => value;\nfunction run(info) {' }
+    const face = (ops: ZctxPatchFileEntry['ops']) =>
+      patchTextFace(pristine, pristine, { presenceMarker: 'a-b', ops, targetPath: 'lib/none.js', pristineSha256: '0'.repeat(64) }).problems
+    // The exact collector is indentation-blind: it DOES see `guardSink` in the hunk's text.
+    expect(topLevelBindings(inFunction.replacement).has('guardSink')).toBe(true)
+    // …but the hunk sits on an indented line, so what it declares is function-scoped.
+    expect(face([inFunction])).toEqual([])
+    // The same text at column 0 is a module-scope declaration and collides.
+    expect(face([atColumn0]).map((problem) => `${problem.kind}: ${problem.name}`)).toEqual(['name-collision: guardSink'])
   })
 
   it('no target path → no face and no collector; a path outside PATCH_TEXT_READS still runs the face (empty read list) and names its collector', () => {

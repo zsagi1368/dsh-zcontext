@@ -1,5 +1,6 @@
 window.__ModuleLoader__.load({ id: "dsh-zcontext", factory: (require) => { var module = { exports: {} }; var exports = module.exports;
-// zctx-client-source-sha256: 5d86e5cbc278e90b35ee5cfed774c31c03417dd9ace9fcdcda5bf6296ab9b957
+// zctx-client-source-sha256: 493bc85518c7be7f74668412293590c2dd82a2f1d22d7ae477fb2b8d31a09455
+// zctx-client-source-files: src/client/index.ts src/ui/i18n.ts
 
 Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
 // src/ui/i18n.ts
