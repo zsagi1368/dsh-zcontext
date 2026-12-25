@@ -207,6 +207,13 @@ describe('ZCTX-030RC5: "registered" vs "listed by the host registry"', () => {
     expect(zctxToolsInRegistry({ getAll: () => ({ zctx_recall: { name: 'zctx_recall' }, other: { name: 'other' } }) })).toBe(1)
     expect(zctxToolsInRegistry({ getAll: () => ['zctx_fold', 'read_file'] })).toBe(1)
     expect(zctxToolsInRegistry({ getAll: () => [] })).toBe(0)
+    expect(zctxToolsInRegistry({ getAll: () => new Map() })).toBe(0)
+    // Unrecognized listings are "cannot be asked", never a false "not delivered".
+    expect(zctxToolsInRegistry({ getAll: () => new Set([{ name: 'zctx_fold' }]) })).toBeUndefined()
+    expect(zctxToolsInRegistry({ getAll: () => 'zctx_fold' })).toBeUndefined()
+    expect(zctxToolsInRegistry({ getAll: () => 3 })).toBeUndefined()
+    expect(zctxToolsInRegistry({ getAll: () => null })).toBeUndefined()
+    expect(zctxToolsInRegistry({ getAll: () => new (class Registry { list = [{ name: 'zctx_fold' }] })() })).toBeUndefined()
     expect(zctxToolsInRegistry({ getAll: () => { throw new Error('TOOL_REGISTRY_UNAVAILABLE') } })).toBeUndefined()
     expect(zctxToolsInRegistry({ register: () => undefined })).toBeUndefined()
     expect(zctxToolsInRegistry(undefined)).toBeUndefined()

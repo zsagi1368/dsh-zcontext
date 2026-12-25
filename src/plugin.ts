@@ -228,7 +228,9 @@ zctxDebug(`module loaded from ${import.meta.url}; ServiceBase = ${ServiceBase ==
  * `toolFaceRegistered` counter is its own bookkeeping; a session's tool list is
  * drawn from the host registry (official guide tool-registry-roots), so a
  * nonzero count here is the observable "registered AND delivered" fact.
- * Read-only and total: unknown shapes and a throwing registry return undefined.
+ * Read-only and total: recognized listings are an array, a Map or a plain
+ * object; ANY other shape returns undefined ("cannot be asked") — never 0,
+ * which would read as "not delivered".
  * @internal
  */
 export function zctxToolsInRegistry(tools: unknown): number | undefined {
@@ -237,13 +239,19 @@ export function zctxToolsInRegistry(tools: unknown): number | undefined {
   try {
     // Called with the registry as `this` — a class method may rely on it.
     const listed: unknown = (getAll as () => unknown).call(tools)
-    const entries: unknown[] = Array.isArray(listed)
+    const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+      if (value === null || typeof value !== 'object') return false
+      const proto: unknown = Object.getPrototypeOf(value)
+      return proto === Object.prototype || proto === null
+    }
+    const entries: unknown[] | undefined = Array.isArray(listed)
       ? listed
       : listed instanceof Map
         ? [...listed.values()]
-        : listed !== null && typeof listed === 'object'
-          ? Object.values(listed as Record<string, unknown>)
-          : []
+        : isPlainObject(listed)
+          ? Object.values(listed)
+          : undefined
+    if (entries === undefined) return undefined
     return entries.filter((entry) => {
       const name = typeof entry === 'string' ? entry : (entry as { name?: unknown } | null)?.name
       return typeof name === 'string' && name.startsWith('zctx_')
