@@ -2327,6 +2327,13 @@ interface FaceEvidence {
 interface FaceProbeState {
   readonly toolFaceRegistered: number;
   readonly toolFaceBuilt: number;
+  /**
+   * How many zctx tools the HOST tool registry lists (ZCTX-030RC5). The plugin's
+   * own `toolFaceRegistered` is bookkeeping; a session's tool list is drawn
+   * from the host registry (official guide tool-registry-roots), so a gap here
+   * means "registered but not delivered". undefined = the host cannot be asked.
+   */
+  readonly toolFaceInRegistry?: number;
   readonly guidanceRegistered: boolean;
   readonly observeWired: boolean;
   readonly guardBridgePresent: boolean;

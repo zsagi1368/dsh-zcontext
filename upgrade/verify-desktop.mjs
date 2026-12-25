@@ -161,7 +161,7 @@ if (shot !== undefined) {
 const snapshot = await evaluate(`fetch('dsh-app://app/zctx-ui/api/snapshot', { cache: 'no-store' }).then(async (r) => ({ status: r.status, body: await r.text() }))`)
 record(snapshot.status === 200, 'host.snapshot', `HTTP ${snapshot.status}`)
 const parsed = snapshot.status === 200 ? JSON.parse(snapshot.body) : {}
-info('host.faceHealth', `${parsed.faceHealth?.state} — ${(parsed.faceHealth?.evidence ?? []).map((signal) => `${signal.signal}:${signal.ok ? 'ok' : 'FAIL'}`).join(' ')}`)
+info('host.faceHealth', `${parsed.faceHealth?.state} — ${(parsed.faceHealth?.evidence ?? []).map((signal) => `${signal.signal}:${signal.ok ? 'ok' : 'FAIL'} (${signal.detail})`).join(' | ')}`)
 info('host.patchFace', JSON.stringify(parsed.patchFace ?? '(field absent — build older than ZCTX-AUTOUI)'))
 info('host.locale', String(parsed.locale))
 record(parsed.faceHealth?.state === 'active', 'host.faceActive', `faceHealth.state=${parsed.faceHealth?.state}`)

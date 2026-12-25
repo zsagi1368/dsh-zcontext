@@ -104,6 +104,9 @@ export interface ToolRunContextLike {
 export interface HostContextLike {
   readonly tools?: {
     register?(definition: unknown): unknown
+    /** Read-only listing of the host tool registry (0.2.3+ roots); used by the
+     * face probe to tell "registered" from "listed for sessions". */
+    getAll?(): unknown
   }
   readonly systemPrompt?: {
     section?(spec: unknown): unknown

@@ -19,6 +19,7 @@ import {
   type FaceHealthView,
   type HostContextLike,
 } from '../src/ui/index.ts'
+import { zctxToolsInRegistry } from '../src/plugin.ts'
 
 /** Host context with all capabilities present. */
 const capableCtx: HostContextLike = {
@@ -185,5 +186,29 @@ describe('ZCTX-UI D5: fail-soft visible sink (V6 / Z28)', () => {
     expect(view.state).toBe('absent')
     expect(view.evidence).toEqual([])
     expect(view.summary).toContain('尚未采集')
+  })
+})
+
+describe('ZCTX-030RC5: "registered" vs "listed by the host registry"', () => {
+  const toolsEvidence = (state: Partial<FaceProbeState>): string => {
+    const view = detectFaceActivation(capableCtx, { ...activeState, ...state }, () => undefined)
+    return view.evidence.find((e) => e.signal === 'tools.register')?.detail ?? '(no tools evidence)'
+  }
+
+  it('names what the host registry lists next to the plugin-owned registration count', () => {
+    expect(toolsEvidence({ toolFaceInRegistry: 4 })).toBe('registered=4, host registry lists=4')
+    expect(toolsEvidence({ toolFaceInRegistry: 0 })).toBe('registered=4, host registry lists=0 (registered but NOT delivered)')
+    expect(toolsEvidence({ toolFaceInRegistry: undefined })).toBe('registered=4, host registry query unavailable')
+  })
+
+  it('zctxToolsInRegistry counts zctx_* entries across registry shapes; unknown or throwing → undefined', () => {
+    expect(zctxToolsInRegistry({ getAll: () => [{ name: 'web_search' }, { name: 'zctx_fold' }, { name: 'zctx_status' }] })).toBe(2)
+    expect(zctxToolsInRegistry({ getAll: () => new Map([['a', { name: 'zctx_unfold' }], ['b', { name: 'bash' }]]) })).toBe(1)
+    expect(zctxToolsInRegistry({ getAll: () => ({ zctx_recall: { name: 'zctx_recall' }, other: { name: 'other' } }) })).toBe(1)
+    expect(zctxToolsInRegistry({ getAll: () => ['zctx_fold', 'read_file'] })).toBe(1)
+    expect(zctxToolsInRegistry({ getAll: () => [] })).toBe(0)
+    expect(zctxToolsInRegistry({ getAll: () => { throw new Error('TOOL_REGISTRY_UNAVAILABLE') } })).toBeUndefined()
+    expect(zctxToolsInRegistry({ register: () => undefined })).toBeUndefined()
+    expect(zctxToolsInRegistry(undefined)).toBeUndefined()
   })
 })

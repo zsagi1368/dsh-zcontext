@@ -223,6 +223,36 @@ const ServiceBase: ServiceCtor = loadCordisService() ?? StructuralServiceShim
 
 zctxDebug(`module loaded from ${import.meta.url}; ServiceBase = ${ServiceBase === StructuralServiceShim ? 'StructuralServiceShim (shim)' : 'real cordis Service'}`)
 
+/**
+ * How many zctx tools the HOST tool registry lists (ZCTX-030RC5). The plugin's
+ * `toolFaceRegistered` counter is its own bookkeeping; a session's tool list is
+ * drawn from the host registry (official guide tool-registry-roots), so a
+ * nonzero count here is the observable "registered AND delivered" fact.
+ * Read-only and total: unknown shapes and a throwing registry return undefined.
+ * @internal
+ */
+export function zctxToolsInRegistry(tools: unknown): number | undefined {
+  const getAll = (tools as { getAll?: unknown } | null | undefined)?.getAll
+  if (typeof getAll !== 'function') return undefined
+  try {
+    // Called with the registry as `this` — a class method may rely on it.
+    const listed: unknown = (getAll as () => unknown).call(tools)
+    const entries: unknown[] = Array.isArray(listed)
+      ? listed
+      : listed instanceof Map
+        ? [...listed.values()]
+        : listed !== null && typeof listed === 'object'
+          ? Object.values(listed as Record<string, unknown>)
+          : []
+    return entries.filter((entry) => {
+      const name = typeof entry === 'string' ? entry : (entry as { name?: unknown } | null)?.name
+      return typeof name === 'string' && name.startsWith('zctx_')
+    }).length
+  } catch {
+    return undefined
+  }
+}
+
 /** Parse "25,50,75,90" into ascending threshold numbers (invalid entries dropped). */
 export function parseThresholds(spec: string): number[] {
   const seen = new Set<number>()
@@ -563,6 +593,7 @@ export class ZcontextPlugin extends ServiceBase {
     return detectFaceActivation(this.ctx, {
       toolFaceRegistered: this.toolFaceRegistered,
       toolFaceBuilt: this.toolFaceBuilt,
+      toolFaceInRegistry: zctxToolsInRegistry(this.ctx.tools),
       guidanceRegistered: this.guidanceRegistered,
       observeWired: this.observe !== undefined,
       guardBridgePresent: this.guardBridge !== undefined,
