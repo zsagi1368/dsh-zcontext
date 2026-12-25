@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'tsdown'
 
 /**
@@ -15,6 +17,14 @@ import { defineConfig } from 'tsdown'
  * `dsh-zcontext` — the boot-graph row id (handshake, AutoPilot TC-B3-33E).
  */
 const CLIENT_LOADER_ID = 'dsh-zcontext' // === package.json name (loader handshake)
+
+/**
+ * SHA-256 of the client source the bundle is built from. Line endings are
+ * normalized so a CRLF checkout and an LF checkout of the same commit agree.
+ */
+const CLIENT_SOURCE = 'src/client/index.ts'
+const clientSourceSha256 = () =>
+  createHash('sha256').update(readFileSync(new URL(CLIENT_SOURCE, import.meta.url), 'utf8').replace(/\r\n/g, '\n')).digest('hex')
 
 export default defineConfig([
   {
@@ -47,7 +57,11 @@ export default defineConfig([
     // Single-arg factory contract (Z1) + self-built module scaffold. The
     // package name id is a literal kept in lockstep with package.json (name)
     // and asserted by scripts/assert-client-banner-handshake.mjs.
-    banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(CLIENT_LOADER_ID)}, factory: (require) => { var module = { exports: {} }; var exports = module.exports;\n`,
+    // The second banner line is the source↔bundle sync marker (review
+    // ZCTX-030RC5 S5): tests/client-react-shape.spec.ts recomputes it, so a
+    // source change without `pnpm build` fails a test instead of shipping a
+    // stale dist/client.cjs.
+    banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(CLIENT_LOADER_ID)}, factory: (require) => { var module = { exports: {} }; var exports = module.exports;\n// zctx-client-source-sha256: ${clientSourceSha256()}\n`,
     // ZCTX-UI B6 P0: close THREE scopes — the arrow-function body `}`, the
     // load() argument object `}`, then `);` for the call. The previous footer
     // had only ONE `}` so the factory body stayed open → `node --check` failed

@@ -9,6 +9,7 @@
  * function" left the panel blank. The shared module table's `require('react')`
  * is a proper namespace on both hosts; every path here is crash-free.
  */
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -136,6 +137,18 @@ describe('the loader entry owns its second argument (ZCTX-030RC5)', () => {
     const ctx = slotsCtx()
     expect(() => applyWith(ctx, { React: reactHandle(reactDouble()) } as never)).not.toThrow()
     expect(ctx.registered.map((entry) => `${entry.name}:${entry.key}`)).toEqual(['settings.section:dsh-zcontext-summary'])
+  })
+
+  it('the committed client bundle was built from the CURRENT client source (source and bundle sync marker)', () => {
+    // The shipped-bundle test below reads the COMMITTED dist/client.cjs and so
+    // stays green on a stale artifact (review ZCTX-030RC5 S5). tsdown.config.ts
+    // writes the client source's SHA-256 (line endings normalized) on the
+    // bundle's second line; recompute it here.
+    const source = readFileSync(fileURLToPath(new URL('../src/client/index.ts', import.meta.url)), 'utf8').replace(/\r\n/g, '\n')
+    const bundle = readFileSync(fileURLToPath(new URL('../dist/client.cjs', import.meta.url)), 'utf8')
+    const marker = bundle.match(/^\/\/ zctx-client-source-sha256: ([0-9a-f]{64})$/m)?.[1]
+    if (marker === undefined) throw new Error('dist/client.cjs has no source marker: the artifact predates the marker or was not produced by the current bundler config')
+    expect(marker).toBe(createHash('sha256').update(source).digest('hex'))
   })
 
   it('the SHIPPED bundle under the real 0.3.0 loader call — apply(ctx, { providers }) with provider handles — registers AND renders card, panel and entry', () => {

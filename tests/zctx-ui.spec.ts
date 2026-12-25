@@ -605,6 +605,22 @@ describe('ZCTX-UI D2: native WebRoutes (V2/V3)', () => {
     expect(editCalls[0].entry).toMatchObject({ options: { id: 'dsh-zcontext' } })
   })
 
+  it('POST /zctx-ui/api/config from the 0.3.0 desktop shell — NO origin, NO host, NO token, loopback socket — saves (200, edit once)', async () => {
+    // ZCTX-030RC5: the desktop shell validates the webview Origin itself and
+    // strips origin/host before forwarding to the Host; on the real device this
+    // exact shape answered 403 until the write rule took the absent-origin arm.
+    const { routes } = setup()
+    const patch = { maxFoldFraction: 0.5 }
+    const res = await call(
+      routes.get('/zctx-ui/api/config')!,
+      mockReq({ method: 'POST', headers: {}, remoteAddress: '::1', body: JSON.stringify(patch) }),
+    )
+    expect(res.status).toBe(200)
+    expect(JSON.parse(res.body)).toEqual({ ok: true })
+    expect(editCalls).toHaveLength(1)
+    expect(editCalls[0].patch).toEqual(patch)
+  })
+
   it('POST rejects unknown keys (400) and never calls edit', async () => {
     const { routes } = setup()
     const res = await call(
