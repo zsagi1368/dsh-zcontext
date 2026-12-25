@@ -325,10 +325,47 @@ function t(key, lang) {
 const name = "dsh-zcontext";
 /** Minimal certain inject set — `slots` is the only guaranteed web/desktop service. */
 const inject = ["slots"];
-function resolveReact(adapters) {
-	if (adapters.React !== void 0) return adapters.React;
+/**
+* Normalize a candidate value for `react`. Only a value with a callable
+* `createElement` is usable: the namespace itself (what the 0.2.2 and 0.3.0
+* shared module tables return — verified on device, ZCTX-030RC5), or an
+* ESM-interop wrapper whose namespace sits under `default` (tolerated, not
+* observed on either host). Anything else is "no React" (text card, no entry
+* icon) instead of a crash — in particular the provider HANDLE the 0.3.0
+* loader passes as `React` in `apply`'s second argument (`{ get, getSnapshot,
+* subscribe }`), which is not React and must never reach a factory as such.
+*/
+function reactNamespace(mod) {
+	if (typeof mod !== "object" || mod === null) return void 0;
+	if (typeof mod.createElement === "function") return mod;
+	const fallback = mod.default;
+	return typeof fallback === "object" && fallback !== null && typeof fallback.createElement === "function" ? fallback : void 0;
+}
+/** Shape descriptor for the one-time diagnostic (no values, never throws). @internal */
+function describeModuleShape(mod) {
+	if (typeof mod !== "object" || mod === null) return typeof mod;
+	let keys = [];
 	try {
-		if (typeof require === "function") return require("react");
+		keys = Object.keys(mod).slice(0, 12);
+	} catch {
+		keys = ["<keys threw>"];
+	}
+	const fallback = mod.default;
+	return `keys=${keys.join(",") || "(none)"} default=${fallback === void 0 ? "undefined" : typeof fallback} default.createElement=${typeof fallback?.createElement}`;
+}
+let reactShapeReported = false;
+function resolveReact(adapters) {
+	const injected = reactNamespace(adapters.React);
+	if (injected !== void 0) return injected;
+	if (typeof require !== "function") return void 0;
+	try {
+		const mod = require("react");
+		const react = reactNamespace(mod);
+		if (react === void 0 && !reactShapeReported) {
+			reactShapeReported = true;
+			console.warn("[dsh-zcontext] client: the host module table has no usable \"react\" — degrading to the text card (shape: " + describeModuleShape(mod) + ")");
+		}
+		return react;
 	} catch {}
 }
 const SLOT_KEY = "settings.section";
@@ -416,8 +453,9 @@ function cardLang(localeHint) {
 * comes from the i18n dictionary (same language resolution as the panel).
 */
 function createSummaryCard(React, initial, fetchText) {
-	if (React === void 0) return void 0;
-	const e = React.createElement.bind(React);
+	const react = reactNamespace(React);
+	if (react === void 0) return void 0;
+	const e = react.createElement.bind(react);
 	const holder = { data: initial };
 	refreshSummary(fetchText).then((data) => {
 		if (data !== void 0) holder.data = data;
@@ -507,9 +545,10 @@ function parsePanelSnapshot(text) {
 * submit). Language follows the DSH host locale (B-4). Returns undefined when
 * React is unavailable (caller degrades).
 */
-function createPanelComponent(React, fetchText) {
+function createPanelComponent(mod, fetchText) {
+	const React = reactNamespace(mod);
 	if (React === void 0) return void 0;
-	const e = React.createElement;
+	const e = React.createElement.bind(React);
 	return function ZctxPanel() {
 		const nav = globalThis.navigator;
 		const navLang = typeof nav?.language === "string" ? nav.language : void 0;
@@ -705,8 +744,9 @@ function createPanelComponent(React, fetchText) {
 }
 /** A minimal left-menu icon component (panellist renders the icon, label is text). */
 function createPanelIcon(React) {
-	if (React === void 0) return () => null;
-	const e = React.createElement;
+	const react = reactNamespace(React);
+	if (react === void 0) return () => null;
+	const e = react.createElement;
 	return function ZctxIcon() {
 		return e("span", {
 			className: "zctx-panel-icon",
@@ -715,11 +755,24 @@ function createPanelIcon(React) {
 	};
 }
 /**
-* Top-level fiber apply. Capability-probes every host surface; `slots` absent
-* → lazy no-op (no PENDING, no throw). Falls back to a plain text card if
-* React is unavailable (B-3: text, never a link — the page route is gone).
+* Production entry the loader calls. It takes ONLY the context: since 0.3.0
+* the loader also passes a second argument of its own — `{ providers }` plus
+* non-enumerable provider handles such as `React` and `fetchText` — which is
+* not the adapter object tests use. Reading it leaked those handles into the
+* plugin (a `{ get, getSnapshot, subscribe }` value taken for React;
+* "fetchText is not a function" inside the panel effect), so the loader's
+* argument is deliberately ignored (ZCTX-030RC5).
 */
-function apply(ctx, adapters = {}) {
+function apply(ctx) {
+	applyWith(ctx, {});
+}
+/**
+* The same apply with EXPLICIT adapters — the test seam; the loader never
+* calls this. Capability-probes every host surface; `slots` absent → lazy
+* no-op (no PENDING, no throw). Falls back to a plain text card if React is
+* unavailable (B-3: text, never a link — the page route is gone).
+*/
+function applyWith(ctx, adapters = {}) {
 	const React = resolveReact(adapters);
 	const fetchText = adapters.fetchText ?? sameOriginFetchText;
 	const styles = ctx.get?.("styles") ?? void 0;
@@ -759,7 +812,7 @@ function apply(ctx, adapters = {}) {
 		}, createPanelIcon(React)));
 	} catch {}
 }
-/** The fiber object the loader expects (object form with inject + apply). */
+/** The fiber object (object form with inject + apply) — the same production entry. */
 const fiber = {
 	name,
 	inject,
@@ -767,13 +820,16 @@ const fiber = {
 };
 
 exports.apply = apply;
+exports.applyWith = applyWith;
 exports.createFallbackCard = createFallbackCard;
 exports.createPanelComponent = createPanelComponent;
 exports.createPanelIcon = createPanelIcon;
 exports.createSummaryCard = createSummaryCard;
+exports.describeModuleShape = describeModuleShape;
 exports.fiber = fiber;
 exports.inject = inject;
 exports.name = name;
 exports.parsePanelSnapshot = parsePanelSnapshot;
 exports.parseSummary = parseSummary;
+exports.reactNamespace = reactNamespace;
 return module.exports; } });
