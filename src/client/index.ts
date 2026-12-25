@@ -110,12 +110,59 @@ export interface FallbackRender {
 declare const require: ((spec: string) => unknown) | undefined
 declare const document: DocumentLike | undefined
 
-function resolveReact(adapters: ClientAdapters): ReactLike | undefined {
-  if (adapters.React !== undefined) return adapters.React
+/**
+ * Normalize a candidate value for `react`. Only a value with a callable
+ * `createElement` is usable: the namespace itself (what the 0.2.2 and 0.3.0
+ * shared module tables return — verified on device, ZCTX-030RC5), or an
+ * ESM-interop wrapper whose namespace sits under `default` (tolerated, not
+ * observed on either host). Anything else is "no React" (text card, no entry
+ * icon) instead of a crash — in particular the provider HANDLE the 0.3.0
+ * loader passes as `React` in `apply`'s second argument (`{ get, getSnapshot,
+ * subscribe }`), which is not React and must never reach a factory as such.
+ */
+export function reactNamespace(mod: unknown): ReactLike | undefined {
+  if (typeof mod !== 'object' || mod === null) return undefined
+  if (typeof (mod as ReactLike).createElement === 'function') return mod as ReactLike
+  const fallback = (mod as { default?: unknown }).default
+  return typeof fallback === 'object' && fallback !== null && typeof (fallback as ReactLike).createElement === 'function'
+    ? (fallback as ReactLike)
+    : undefined
+}
+
+/** Shape descriptor for the one-time diagnostic (no values, never throws). @internal */
+export function describeModuleShape(mod: unknown): string {
+  if (typeof mod !== 'object' || mod === null) return typeof mod
+  let keys: string[] = []
   try {
-    if (typeof require === 'function') return require('react') as ReactLike
+    keys = Object.keys(mod).slice(0, 12)
   } catch {
-    /* no loader require in this runtime (unit test) */
+    keys = ['<keys threw>']
+  }
+  const fallback = (mod as { default?: unknown }).default
+  return `keys=${keys.join(',') || '(none)'} default=${fallback === undefined ? 'undefined' : typeof fallback} default.createElement=${typeof (fallback as ReactLike | undefined)?.createElement}`
+}
+
+let reactShapeReported = false
+
+function resolveReact(adapters: ClientAdapters): ReactLike | undefined {
+  // A test adapter counts only when it IS a usable namespace. The 0.3.0 loader
+  // hands `apply` a second argument of its own (`{ providers }`, carrying a
+  // provider HANDLE named `React` — `{ get, getSnapshot, subscribe }`); taking
+  // any non-undefined value for React left an empty entry icon and a panel that
+  // crashed behind the host's SlotErrorBoundary (ZCTX-030RC5).
+  const injected = reactNamespace(adapters.React)
+  if (injected !== undefined) return injected
+  if (typeof require !== 'function') return undefined
+  try {
+    const mod = require('react') as unknown
+    const react = reactNamespace(mod)
+    if (react === undefined && !reactShapeReported) {
+      reactShapeReported = true
+      console.warn('[dsh-zcontext] client: the host module table has no usable "react" — degrading to the text card (shape: ' + describeModuleShape(mod) + ')')
+    }
+    return react
+  } catch {
+    /* no loader require in this runtime (unit test), or the table lacks "react" */
   }
   return undefined
 }
@@ -227,8 +274,9 @@ export function createSummaryCard(
   initial: SummaryData | undefined,
   fetchText: (url: string) => Promise<string>,
 ): ((...args: never[]) => unknown) | undefined {
-  if (React === undefined) return undefined
-  const e = React.createElement.bind(React)
+  const react = reactNamespace(React)
+  if (react === undefined) return undefined
+  const e = react.createElement.bind(react)
   // A React function component with a lightweight useState-free refresh via a
   // mutable holder + effect. The host re-renders via its own slot ledger; the
   // card keeps the latest fetch in a holder the render reads.
@@ -375,11 +423,17 @@ export function parsePanelSnapshot(text: string): PanelSnapshot {
  * React is unavailable (caller degrades).
  */
 export function createPanelComponent(
-  React: ReactLike | undefined,
+  mod: unknown,
   fetchText: (url: string) => Promise<string>,
 ): (() => unknown) | undefined {
+  // ZCTX-030RC5: accept only a usable namespace. When the 0.3.0 loader's React
+  // provider HANDLE reached this factory as "React", `createElement` was
+  // undefined — "TypeError: e is not a function" crashed the whole panel
+  // behind the host's SlotErrorBoundary, which stays failed for the life of
+  // the page and leaves an empty main area.
+  const React = reactNamespace(mod)
   if (React === undefined) return undefined
-  const e = React.createElement
+  const e = React.createElement.bind(React)
   return function ZctxPanel(): unknown {
     const nav = globalThis.navigator as { language?: string } | undefined
     const navLang = typeof nav?.language === 'string' ? nav.language : undefined
@@ -670,19 +724,34 @@ export function createPanelComponent(
 
 /** A minimal left-menu icon component (panellist renders the icon, label is text). */
 export function createPanelIcon(React: ReactLike | undefined): (() => unknown) {
-  if (React === undefined) return () => null
-  const e = React.createElement
+  const react = reactNamespace(React)
+  if (react === undefined) return () => null
+  const e = react.createElement
   return function ZctxIcon(): unknown {
     return e('span', { className: 'zctx-panel-icon', 'aria-hidden': 'true' }, '◎')
   }
 }
 
 /**
- * Top-level fiber apply. Capability-probes every host surface; `slots` absent
- * → lazy no-op (no PENDING, no throw). Falls back to a plain text card if
- * React is unavailable (B-3: text, never a link — the page route is gone).
+ * Production entry the loader calls. It takes ONLY the context: since 0.3.0
+ * the loader also passes a second argument of its own — `{ providers }` plus
+ * non-enumerable provider handles such as `React` and `fetchText` — which is
+ * not the adapter object tests use. Reading it leaked those handles into the
+ * plugin (a `{ get, getSnapshot, subscribe }` value taken for React;
+ * "fetchText is not a function" inside the panel effect), so the loader's
+ * argument is deliberately ignored (ZCTX-030RC5).
  */
-export function apply(ctx: ClientCtx, adapters: ClientAdapters = {}): void {
+export function apply(ctx: ClientCtx): void {
+  applyWith(ctx, {})
+}
+
+/**
+ * The same apply with EXPLICIT adapters — the test seam; the loader never
+ * calls this. Capability-probes every host surface; `slots` absent → lazy
+ * no-op (no PENDING, no throw). Falls back to a plain text card if React is
+ * unavailable (B-3: text, never a link — the page route is gone).
+ */
+export function applyWith(ctx: ClientCtx, adapters: ClientAdapters = {}): void {
   const React = resolveReact(adapters)
   const fetchText = adapters.fetchText ?? sameOriginFetchText
   const styles = (ctx.get?.('styles') ?? undefined) as StylesLike | undefined
@@ -748,5 +817,5 @@ export function apply(ctx: ClientCtx, adapters: ClientAdapters = {}): void {
   }
 }
 
-/** The fiber object the loader expects (object form with inject + apply). */
+/** The fiber object (object form with inject + apply) — the same production entry. */
 export const fiber = { name, inject, apply }

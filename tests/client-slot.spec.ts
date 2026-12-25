@@ -20,6 +20,7 @@ import {
   name as fiberName,
   inject as fiberInject,
   apply,
+  applyWith,
   parseSummary,
   parsePanelSnapshot,
   createSummaryCard,
@@ -100,7 +101,7 @@ describe('ZCTX-UI D6: client fiber identity + inject gate (V7)', () => {
   it('slots present → injects settings.section with fresh id, order, no priority', () => {
     const ctx = slotsCtx()
     const React = mockReact()
-    apply(ctx, { React, fetchText: async () => '{}' })
+    applyWith(ctx, { React, fetchText: async () => '{}' })
     // ZCTX-SIDEBAR adds `main` + `sidebar.panellist` alongside the card. The
     // exact set stays pinned (B3-S3): a NEW injection must be a deliberate edit
     // here, never a silent addition that could hang a fiber (Z21 discipline).
@@ -114,7 +115,7 @@ describe('ZCTX-UI D6: client fiber identity + inject gate (V7)', () => {
 
   it('slots absent → lazy no-op, no throw, no PENDING (Z21/A1-2)', () => {
     const bare: ClientCtx = { get: () => undefined }
-    expect(() => apply(bare, { React: mockReact() })).not.toThrow()
+    expect(() => applyWith(bare, { React: mockReact() })).not.toThrow()
   })
 
   it('inject throws (undeclared slot) → swallowed, no crash', () => {
@@ -125,7 +126,7 @@ describe('ZCTX-UI D6: client fiber identity + inject gate (V7)', () => {
         register: () => undefined,
       },
     }
-    expect(() => apply(ctx, { React: mockReact() })).not.toThrow()
+    expect(() => applyWith(ctx, { React: mockReact() })).not.toThrow()
   })
 
   it('React absent → degrades to a REAL text card, never a dead link (B-3/反-C2/B5-1)', () => {
@@ -135,7 +136,7 @@ describe('ZCTX-UI D6: client fiber identity + inject gate (V7)', () => {
         return { tag, textContent: '' }
       },
     }
-    apply(ctx, { React: undefined, fetchText: async () => '{}', document: doc as never })
+    applyWith(ctx, { React: undefined, fetchText: async () => '{}', document: doc as never })
     // React absent: the CARD still degrades to a plain text card; the sidebar
     // panel is React-only and contributes no `main` component (capability gate).
     const cards = ctx.registered.filter((r) => r.opts.name === 'settings.section')
@@ -168,7 +169,7 @@ describe('ZCTX-UI D6: styles + summary (V7)', () => {
     ctx.get = (key: string) => (key === 'styles' ? styles : undefined)
     let effectLabel = ''
     ctx.effect = (_fn, label) => { effectLabel = label ?? ''; return undefined }
-    apply(ctx, { React: mockReact(), fetchText: async () => '{}' })
+    applyWith(ctx, { React: mockReact(), fetchText: async () => '{}' })
     expect(css).toContain('--dsw-alias-')
     expect(effectLabel).toBe('zctx-summary-styles')
   })
@@ -320,7 +321,7 @@ describe('ZCTX-SIDEBAR A1 — left-menu entry + central panel', () => {
 
   it('registers sidebar.panellist with the panel id, order and a text label thunk', () => {
     const ctx = slotsCtx()
-    apply(ctx, { React: mockReact(), fetchText: async () => '{}' })
+    applyWith(ctx, { React: mockReact(), fetchText: async () => '{}' })
     const entry = ctx.registered.find((r) => r.opts.name === 'sidebar.panellist')
     expect(entry).toBeDefined()
     expect(entry?.opts.id).toBe(PANEL_ID)
@@ -332,7 +333,7 @@ describe('ZCTX-SIDEBAR A1 — left-menu entry + central panel', () => {
 
   it('registers the SAME key on `main` so the menu entry selects this panel', () => {
     const ctx = slotsCtx()
-    apply(ctx, { React: mockReact(), fetchText: async () => '{}' })
+    applyWith(ctx, { React: mockReact(), fetchText: async () => '{}' })
     const panel = ctx.registered.find((r) => r.opts.name === 'main')
     expect(panel).toBeDefined()
     // The binding invariant: panellist.id === main.key.
@@ -342,14 +343,14 @@ describe('ZCTX-SIDEBAR A1 — left-menu entry + central panel', () => {
 
   it('injects main and sidebar.panellist through the capability gate', () => {
     const ctx = slotsCtx()
-    apply(ctx, { React: mockReact(), fetchText: async () => '{}' })
+    applyWith(ctx, { React: mockReact(), fetchText: async () => '{}' })
     expect(ctx.injected).toContain('sidebar.panellist')
     expect(ctx.injected).toContain('main')
   })
 
   it('degrades to a no-op (no throw, no PENDING) when the slots service is absent', () => {
     const bare = { get: () => undefined } as unknown as ClientCtx
-    expect(() => apply(bare, { React: mockReact() })).not.toThrow()
+    expect(() => applyWith(bare, { React: mockReact() })).not.toThrow()
   })
 
   it('parsePanelSnapshot derives the view model from the REAL API shape (B3-B2)', () => {
