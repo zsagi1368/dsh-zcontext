@@ -24,6 +24,7 @@ import {
   authorizeRequest,
   authorizeWrite,
   createTokenSource,
+  describeWriteRefusal,
   sendJson,
   type WebReqLike,
   type WebResLike,
@@ -187,7 +188,9 @@ export function registerUiRoutes(deps: UiRouteDeps): () => void {
     }
     if (r.method === 'POST') {
       if (!authorizeWrite(r, bridgeToken)) {
-        sendJson(s, 403, { ok: false, error: 'unauthorized' })
+        // The refusal detail (booleans only) makes an authorization drift
+        // readable from the client without host logs (ZCTX-030RC5).
+        sendJson(s, 403, { ok: false, error: 'unauthorized', detail: describeWriteRefusal(r) })
         return
       }
       const body = await readBody(req)

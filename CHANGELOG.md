@@ -5,6 +5,75 @@ Format follows [Keep a Changelog](https://keepachangelog.com); versioning follow
 
 ## [Unreleased]
 
+### Fixed — official desktop 0.3.0 adaptation (ZCTX-030RC5, 2026-12-25)
+
+Verified on the real desktop app `0.3.0-rc.5` (`upgrade/verify-desktop.mjs`: 7/7 in
+plugin mode and in patched mode; host tool registry lists the four tools). **Not
+exercised by those probes:** a real model conversation — it spends the owner's
+quota — so the request-time patch path is unverified by them (see *Known limits*
+in `upgrade/README.md`).
+
+- **Left-menu entry and the full panel render again.** The 0.3.0 loader calls the
+  client `apply(ctx, { providers })` and the argument carries non-enumerable
+  provider handles (`React`, `fetchText`). The plugin read it as its test
+  adapters, so a `{ get, getSnapshot, subscribe }` handle reached the slot
+  factories ("slot entry crashed in 'sidebar.panellist'", then "in 'main':
+  TypeError: e is not a function" and a blank panel) and `fetchText` arrived as
+  a non-function. The production entry now takes only the context; `applyWith` is
+  the explicit test seam; every factory accepts only a usable React namespace.
+  The shipped bundle is executed under the real loader call in the tests.
+- **Settings save from the panel returned 403.** The desktop shell validates the
+  webview's `Origin: dsh-app://app` itself and strips `origin`/`host` before
+  forwarding to the Host, so a save arrives with no `Origin` from the loopback
+  socket. `authorizeWrite` now requires token OR (loopback AND (same-origin OR no
+  `Origin` header)); a present foreign or `null` origin is still refused. The 403
+  body carries a boolean-only refusal detail.
+- **Patch set `zctx-v0.3-base-1` lands on `0.3.0-rc.5`.** The two trailing
+  `export { … };` lines had drifted (their anchors were dead) while the hunk
+  anchors stayed alive; once the export line is re-anchored, liveness alone
+  passes a build whose agent-loop no longer imports `SessionLogOffset` — which
+  the inlined GuardObserver reads. The patcher gains hand-adaptation rules
+  (`lastLine` export re-anchoring, `ensureImport`, satisfied by any existing
+  top-level binding so it never adds a duplicate) resolved to exact literal ops,
+  and a patch text face that refuses text whose read bindings are missing or
+  whose declared names collide (`dependency-missing` / `name-collision`). The
+  face's binding collector is exact (TypeScript syntax tree) wherever the
+  compiler resolves and reports itself; the line heuristic used elsewhere has
+  its limits listed in the source. The collector is itself type-checked
+  against the pinned compiler by the suite (a re-export binds nothing in the
+  re-exporting module), and only an op at column 0 of its line can declare a
+  module-scope name — hunks inside a function body cannot. `upgrade/face-on-build.mjs`
+  runs the face on real builds: 5/5 on 0.2.2-rc.3, 0.2.2-rc.5 and 0.3.0-rc.5.
+
+### Added
+
+- **Face probe names what the host lists.** `tools.register` evidence reads
+  `registered=N, host registry lists=M` (0.2.3+ tool-registry roots) — a zero is
+  spelled out as registered-but-not-delivered.
+- **`upgrade/` — the official-upgrade runbook and tools** (`upgrade/README.md`):
+  `guide-digest` (the app's bundled upgrade guides between two versions),
+  `contract-check` (consumed-surface PASS/FAIL/WARN), `verify-desktop` (real
+  machine over the DevTools protocol), `console-capture` (the exception behind a
+  silently crashed slot entry), `face-on-build` (the patch text face on real
+  build bytes), `asar-read`.
+- **Source↔bundle sync marker.** `dist/client.cjs` carries the SHA-256 of the
+  client sources it was built from — the entry plus every local module it
+  imports (`src/client/index.ts`, `src/ui/i18n.ts`; the list is on the bundle's
+  third line), line endings normalized. A test recomputes the digest with the
+  same function the bundler config uses, so a change to any of those files
+  without `pnpm build` fails the suite instead of shipping a stale bundle.
+
+### Documented
+
+- 0.3.0: the four tools need a **standard** session (the chat preset is
+  `web_search`/`web_fetch` only by official design — upgrade guide
+  `v0.3.0-rc.2/chat-tools`; `dsh-web-app/presets/chat.patch.yml`).
+- Not side by side with `billion-context`: it switches the official compaction
+  off (`dsh.bundle.patch.yml`: `compaction-basic: auto: false`,
+  `command-compact: disabled: true`, read from the installed 0.1.219 package),
+  which leaves preflight `enforce`/`auto` without a taker and misroutes
+  autoFold.
+
 ### Added — preflight auto + run-mode display (ZCTX-AUTOUI, 2026-11-21)
 
 - **`preflightMode` gains `'auto'` and becomes the DEFAULT** (user:

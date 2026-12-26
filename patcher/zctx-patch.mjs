@@ -106,6 +106,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -713,6 +714,385 @@ const ZCTX_REGION_COMPACTION_BUDGET = [
   '//#endregion',
 ].join('\n')
 
+// ---------------------------------------------------------------------------
+// Hand-adaptation rules + patch text face (ZCTX-030RC5).
+//
+// Lesson from the first 0.3.0 upgrade: an anchor can be ALIVE while the patch
+// text it carries is broken (the inlined GuardObserver reads SessionLogOffset,
+// which 0.3.0's agent-loop no longer imports — the anchor liveness check could
+// not see it). Two generic mechanisms close the gap; neither touches the
+// in-code SUPPORTED record set:
+//   1. adaptation RULES for the anchors that drift on nearly every official
+//      release (the trailing `export { … };` line) and for module-scope
+//      bindings the inlined text reads (ensureImport). A rule resolves to an
+//      EXACT literal op against the new build, so patch time stays literal
+//      and hash-gated exactly as before.
+//   2. the patch text face: every binding the patch text READS from the
+//      official module scope must exist in the patched text, and none it
+//      DECLARES may already exist in the pristine text. The directions are
+//      not symmetric: a read binding the collector does not see is REFUSED
+//      (a miss never passes), but a pristine declaration the collector
+//      misses is not caught — which is why the exact collector below is used
+//      wherever the TypeScript compiler resolves, and the heuristic's limits
+//      are spelled out at `heuristicTopLevelBindings`.
+// ---------------------------------------------------------------------------
+
+/**
+ * Column-0 binding collection for the un-minified tsc bundles the set targets.
+ *
+ * EXACT whenever the TypeScript compiler resolves from this file (a dev
+ * checkout, the scheduled task): every top-level binding is read from the
+ * syntax tree — all declarators of one `var`, destructuring patterns,
+ * `export { local as exported }` (the LOCAL name binds) and `export … from`
+ * (binds nothing here: the module is on `moduleSpecifier`). Elsewhere (the
+ * copy inside an installed plugin) a line
+ * heuristic is used; `collector` says which one ran.
+ *
+ * @returns {{ names: Set<string>, collector: 'typescript' | 'heuristic' }}
+ */
+let exactCollector
+
+export function topLevelBindingsDetailed(text) {
+  if (exactCollector === undefined) exactCollector = loadExactCollector()
+  if (exactCollector !== null) return { names: exactCollector(text), collector: 'typescript' }
+  return { names: heuristicTopLevelBindings(text), collector: 'heuristic' }
+}
+
+function loadExactCollector() {
+  try {
+    const ts = createRequire(import.meta.url)('typescript')
+    const addPattern = (node, names) => {
+      if (ts.isIdentifier(node)) names.add(node.text)
+      else if (ts.isObjectBindingPattern(node) || ts.isArrayBindingPattern(node)) {
+        for (const element of node.elements) if (ts.isBindingElement(element)) addPattern(element.name, names)
+      }
+    }
+    return (text) => {
+      const names = new Set()
+      const source = ts.createSourceFile('module.js', text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS)
+      for (const statement of source.statements) {
+        if (ts.isImportDeclaration(statement)) {
+          const clause = statement.importClause
+          if (clause === undefined) continue
+          if (clause.name !== undefined) names.add(clause.name.text)
+          const bindings = clause.namedBindings
+          if (bindings !== undefined) {
+            if (ts.isNamespaceImport(bindings)) names.add(bindings.name.text)
+            else for (const element of bindings.elements) names.add(element.name.text)
+          }
+        } else if (ts.isImportEqualsDeclaration(statement)) {
+          names.add(statement.name.text)
+        } else if (ts.isVariableStatement(statement)) {
+          for (const declaration of statement.declarationList.declarations) addPattern(declaration.name, names)
+        } else if (
+          ts.isFunctionDeclaration(statement)
+          || ts.isClassDeclaration(statement)
+          || ts.isModuleDeclaration(statement)
+          || ts.isEnumDeclaration(statement)
+          || ts.isTypeAliasDeclaration(statement)
+          || ts.isInterfaceDeclaration(statement)
+        ) {
+          if (statement.name !== undefined && ts.isIdentifier(statement.name)) names.add(statement.name.text)
+        } else if (ts.isExportDeclaration(statement)) {
+          // `export … from "m"` binds nothing in THIS module: every element
+          // is an alias of the other module's export, not a local binding. The
+          // module reference is `moduleSpecifier` — a guard on a name the node
+          // does not have is always true and turns re-exports into phantom
+          // bindings (review ZCTX-030RC5 N1). The collector is type-checked
+          // against the pinned compiler by the suite, so a wrong property
+          // name fails a test instead of failing open.
+          const clause = statement.exportClause
+          if (statement.moduleSpecifier !== undefined || statement.isTypeOnly || clause === undefined || !ts.isNamedExports(clause)) continue
+          for (const element of clause.elements) if (!element.isTypeOnly) names.add((element.propertyName ?? element.name).text)
+        }
+      }
+      return names
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Split on commas at bracket depth 0 (for patterns and declarator lists). @internal */
+function splitTopLevel(text) {
+  const parts = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    if (char === '(' || char === '[' || char === '{') depth++
+    else if (char === ')' || char === ']' || char === '}') depth--
+    else if (char === ',' && depth === 0) {
+      parts.push(text.slice(start, index))
+      start = index + 1
+    }
+  }
+  parts.push(text.slice(start))
+  return parts
+}
+
+/** A declarator's text up to (not including) its top-level `=`. @internal */
+function beforeInitializer(declarator) {
+  let depth = 0
+  for (let index = 0; index < declarator.length; index++) {
+    const char = declarator[index]
+    if (char === '(' || char === '[' || char === '{') depth++
+    else if (char === ')' || char === ']' || char === '}') depth--
+    else if (char === '=' && depth === 0 && declarator[index + 1] !== '=' && !'=!<>'.includes(declarator[index - 1] ?? '')) {
+      return declarator.slice(0, index)
+    }
+  }
+  return declarator
+}
+
+/** Identifiers bound by one pattern: `a`, `[b, c = 1, ...rest]`, `{ d, e: f }`. @internal */
+function patternNames(pattern) {
+  const trimmed = pattern.trim()
+  if (trimmed.startsWith('...')) return patternNames(trimmed.slice(3))
+  if (trimmed.startsWith('[')) return splitTopLevel(trimmed.slice(1, -1)).flatMap((item) => patternNames(beforeInitializer(item)))
+  if (trimmed.startsWith('{')) {
+    return splitTopLevel(trimmed.slice(1, -1)).flatMap((property) => {
+      const colon = property.indexOf(':')
+      return patternNames(beforeInitializer(colon < 0 ? property : property.slice(colon + 1)))
+    })
+  }
+  return /^[\w$]+$/.test(trimmed) ? [trimmed] : []
+}
+
+/**
+ * Line heuristic used when no compiler resolves here. KNOWN LIMITS:
+ *   - a declarator after a MULTI-LINE initializer is not seen
+ *     (`var a = class {…}, Name = 1;` yields only `a`), so a pristine `Name`
+ *     can slip past the collision check;
+ *   - a backtick inside a regular-expression or string literal desyncs the
+ *     template tracker and hides the lines that follow.
+ * Both only narrow what is seen (a missed patched name refuses loudly).
+ */
+export function heuristicTopLevelBindings(text) {
+  const names = new Set()
+  let inBlock = false
+  let inTemplate = false
+  for (let line of text.split('\n')) {
+    if (inBlock) {
+      const end = line.indexOf('*/')
+      if (end < 0) continue
+      line = line.slice(end + 2)
+      inBlock = false
+    }
+    const open = line.indexOf('/*')
+    if (open >= 0 && !line.slice(0, open).includes('"') && !line.slice(0, open).includes("'")) {
+      if (!line.slice(open + 2).includes('*/')) {
+        inBlock = true
+        line = line.slice(0, open)
+      }
+    }
+    if (inTemplate) {
+      if (line.includes('`')) inTemplate = false
+      continue
+    }
+    // An odd number of backticks opens a multi-line template literal: the
+    // code before the first backtick still counts, the rest of the literal
+    // does not.
+    if ((line.match(/`/g) ?? []).length % 2 === 1) {
+      inTemplate = true
+      line = line.slice(0, line.indexOf('`'))
+    }
+    if (!/^\S/.test(line)) continue
+    let match = /^import\s+\{([^}]*)\}\s*from\s*["']/.exec(line)
+    if (match) {
+      for (const part of match[1].split(',')) {
+        const alias = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part)
+        if (alias) names.add(alias[2] ?? alias[1])
+      }
+      continue
+    }
+    match = /^import\s+([\w$]+)\s*(?:,\s*\{([^}]*)\})?\s*from\s*["']/.exec(line)
+    if (match) {
+      names.add(match[1])
+      if (match[2]) {
+        for (const part of match[2].split(',')) {
+          const alias = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part)
+          if (alias) names.add(alias[2] ?? alias[1])
+        }
+      }
+      continue
+    }
+    match = /^import\s+\*\s+as\s+([\w$]+)\s+from\s*["']/.exec(line)
+    if (match) {
+      names.add(match[1])
+      continue
+    }
+    match = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s*\*?|class)\s+([\w$]+)/.exec(line)
+    if (match) {
+      names.add(match[1])
+      continue
+    }
+    match = /^(?:export\s+)?(?:const|let|var)\s+(.*)$/.exec(line)
+    if (match) {
+      const statementEnd = match[1].indexOf(';')
+      for (const declarator of splitTopLevel(statementEnd < 0 ? match[1] : match[1].slice(0, statementEnd))) {
+        for (const name of patternNames(beforeInitializer(declarator))) names.add(name)
+      }
+      continue
+    }
+    match = /^export\s*\{([^}]*)\}\s*(from\b)?/.exec(line)
+    if (match && match[2] === undefined) {
+      // `export { local as exported }`: only the LOCAL name is a binding.
+      for (const part of match[1].split(',')) {
+        const local = /^\s*([\w$]+)(?:\s+as\s+[\w$]+)?\s*$/.exec(part)
+        if (local) names.add(local[1])
+      }
+    }
+  }
+  return names
+}
+
+/** Top-level bindings of a module (see `topLevelBindingsDetailed`). */
+export function topLevelBindings(text) {
+  return topLevelBindingsDetailed(text).names
+}
+
+/**
+ * Module-scope bindings the patch text READS from the official bundle.
+ * Hand-kept: hunks inside functions rely on function scope (options, info,
+ * header, …), which the liveness of their multi-line anchors covers.
+ */
+export const PATCH_TEXT_READS = {
+  'dsh/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js': ['createHash', 'LlmError'],
+  'dsh/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js': ['SessionLogOffset'],
+  'dsh/node_modules/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js': ['codePointLength', 'PRUNE_MARKER'],
+}
+
+/** Names one op's replacement binds beyond what its anchor bound. @internal */
+function opDeclaredNames(op) {
+  const before = topLevelBindings(op.anchor)
+  return [...topLevelBindings(op.replacement)].filter((name) => !before.has(name))
+}
+
+/**
+ * Whether an op can declare a MODULE-scope binding: only when its occurrence
+ * is the first character of its line (column 0). The tsc bundles indent
+ * everything nested, so an occurrence after indentation sits inside a function
+ * or class body and whatever its text declares lives in that scope — the
+ * exact collector is indentation-blind and counted it, refusing real builds
+ * with a misleading `name-collision` (review ZCTX-030RC5 N3). The indentation
+ * is measured on the LINE, not on the match: an anchor that carries its own
+ * indentation begins the match right after the newline. An anchor that is not
+ * found is treated as column 0: the collision check runs rather than skips.
+ * Residual: a nested op that writes a declaration at column 0 PAST its
+ * enclosing brace is outside this check — no landed op has that shape (the
+ * landed nested ops only close their enclosing structure at column 0).
+ */
+function declaresAtModuleScope(pristine, op) {
+  const at = pristine.indexOf(op.anchor)
+  if (at < 0) return true
+  const lineStart = pristine.lastIndexOf('\n', at - 1) + 1
+  if (lineStart !== at) return false
+  let column = 0
+  while (pristine[lineStart + column] === ' ' || pristine[lineStart + column] === '\t') column++
+  return column === 0
+}
+
+/**
+ * The patch text face of one target: no declared name may collide with the
+ * pristine module scope, every read binding must exist in the patched scope.
+ */
+export function patchTextFace(pristine, patched, entry) {
+  const problems = []
+  const before = topLevelBindingsDetailed(pristine)
+  const colliding = new Set()
+  for (const op of entry.ops) {
+    if (!declaresAtModuleScope(pristine, op)) continue
+    for (const name of opDeclaredNames(op)) {
+      if (before.names.has(name)) colliding.add(name)
+    }
+  }
+  for (const name of colliding) problems.push({ kind: 'name-collision', name })
+  const after = topLevelBindingsDetailed(patched)
+  for (const name of PATCH_TEXT_READS[entry.targetPath] ?? []) {
+    if (!after.names.has(name)) problems.push({ kind: 'dependency-missing', name })
+  }
+  return { ok: problems.length === 0, problems, collector: after.collector }
+}
+
+/**
+ * Adaptation rules per target, tried ONLY when the record op they replace is
+ * dead (count ≠ 1) in the new build, or — for rules without `replaces` —
+ * always (additive; a no-op when the build already satisfies them).
+ *   { replaces, kind: 'lastLine', region }  the trailing `export { … };` line
+ *                                            carries `region` before it
+ *   { ensureImport: { from, name } }         the inlined text reads `name`
+ */
+export const HAND_ADAPTED_OPS = {
+  'dsh/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js': [
+    { replaces: 'export { Config, PiAiAdapter, apply, inject, name, recordKeyFor, supportedProtocols };', kind: 'lastLine', region: ZCTX_REGION_LLM_PI_AI_GUARD },
+  ],
+  'dsh/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js': [
+    { replaces: 'export { AgentLoop, AgentLoop as default, CONFIGURED_AGENT_IDENTITIES_KEY, DEFAULT_MAX_PARALLEL_TOOL_CALLS };', kind: 'lastLine', region: ZCTX_REGION_AGENT_LOOP_GUARD },
+    { ensureImport: { from: '@deepseek-ai/dsh-session', name: 'SessionLogOffset' } },
+  ],
+}
+
+const LAST_EXPORT_LINE = /^export \{[^\n]*\};$/
+
+/** Resolve one rule against a build. undefined = cannot adapt (drift); null = satisfied already. */
+function applyAdaptationRule(text, rule) {
+  if (rule.kind === 'lastLine') {
+    const lines = text.replace(/\n+$/, '').split('\n')
+    const last = lines[lines.length - 1]
+    if (!LAST_EXPORT_LINE.test(last) || countOccurrences(text, last) !== 1) return undefined
+    return { anchor: last, replacement: `${rule.region}\n${last}` }
+  }
+  const { from, name } = rule.ensureImport
+  // ANY top-level binding of the name satisfies the read — an import, or a
+  // declaration the module itself carries; importing next to a declaration
+  // would be a duplicate (review ZCTX-030RC5 S1). Otherwise exactly one
+  // `import { … } from "<from>";` line must exist to carry the name.
+  if (topLevelBindings(text).has(name)) return null
+  const importLine = new RegExp(`^import \\{([^}]*)\\} from "${from.replaceAll('.', '\\.')}";$`, 'm')
+  const lines = text.split('\n').filter((line) => importLine.test(line))
+  if (lines.length !== 1) return undefined
+  const existing = /^import \{([^}]*)\} from /.exec(lines[0])[1].trim()
+  return { anchor: lines[0], replacement: `import { ${[name, ...existing.split(',').map((item) => item.trim()).filter(Boolean)].join(', ')} } from "${from}";` }
+}
+
+/**
+ * Adapt one target's record ops to a new build. Every produced op is an
+ * exact literal op; `drifted` is true when any record op stayed dead.
+ */
+export function adaptOps(text, record, rules = []) {
+  const ops = []
+  const faces = []
+  for (const op of record.ops) {
+    const actual = countOccurrences(text, op.anchor)
+    if (actual === 1) {
+      ops.push(op)
+      faces.push({ kind: 'ALIVE', anchor: op.anchor, actual })
+      continue
+    }
+    const rule = rules.find((candidate) => candidate.replaces === op.anchor)
+    const adapted = rule === undefined ? undefined : applyAdaptationRule(text, rule)
+    if (adapted === undefined) {
+      faces.push({ kind: 'DRIFTED', anchor: op.anchor, actual })
+      continue
+    }
+    ops.push(adapted)
+    faces.push({ kind: rule.kind === 'lastLine' ? 'ADAPTED-lastLine' : 'ADAPTED', anchor: adapted.anchor, was: op.anchor })
+  }
+  for (const rule of rules.filter((candidate) => candidate.replaces === undefined)) {
+    const op = applyAdaptationRule(text, rule)
+    if (op === undefined) {
+      faces.push({ kind: 'DRIFTED', anchor: `ensureImport ${rule.ensureImport.name} from ${rule.ensureImport.from}`, actual: 0 })
+      continue
+    }
+    if (op !== null) {
+      ops.push(op)
+      faces.push({ kind: 'ADDED', anchor: op.anchor })
+    }
+  }
+  return { ops, faces, drifted: faces.some((face) => face.kind === 'DRIFTED') }
+}
+
 export const SUPPORTED = {
   '0.2.2-rc.3': {
     shellPackage: '@deepseek-ai/dsh-desktop',
@@ -1306,7 +1686,19 @@ export function patchFile(text, fileEntry) {
   if (countOccurrences(patched, fileEntry.presenceMarker) === 0) {
     return { ok: false, reason: 'post-patch presence marker absent — patch text incomplete, refusing' }
   }
-  return { ok: true, text: patched, byteLength: Buffer.byteLength(patched, 'utf8') }
+  // Patch text face (ZCTX-030RC5): live anchors can still carry broken text.
+  let collector
+  if (fileEntry.targetPath !== undefined) {
+    const face = patchTextFace(text, patched, fileEntry)
+    if (!face.ok) {
+      return {
+        ok: false,
+        reason: `patch text face refused — ${face.problems.map((problem) => `${problem.kind}: ${problem.name}`).join(', ')}`,
+      }
+    }
+    collector = face.collector
+  }
+  return { ok: true, text: patched, byteLength: Buffer.byteLength(patched, 'utf8'), collector }
 }
 
 /**
@@ -2067,16 +2459,27 @@ export async function patchAsar(options) {
   // Pure text patches (op-list application; anchor uniqueness asserts inside).
   const patchedFiles = []
   let addedBytes = 0
+  // Which binding collector the patch text face ran with (review N4): exact
+  // where the TypeScript compiler resolves from this file, a line heuristic
+  // inside an installed plugin. Either way the bytes are pinned by the hash
+  // gate above to the ones `reanchor` validated.
+  const collectors = new Set()
   for (const entry of fileTexts) {
     const patched = patchFile(entry.text, entry.file)
     if (!patched.ok) {
       step('anchor patch', 'refused', `${entry.file.targetPath}: ${patched.reason}`)
       return { ok: false, refused: true, ...report, shellVersion }
     }
+    if (patched.collector !== undefined) collectors.add(patched.collector)
     addedBytes += patched.byteLength - Buffer.byteLength(entry.text, 'utf8')
     patchedFiles.push({ targetPath: entry.file.targetPath, patchedText: patched.text, before: entry.sha256, after: sha256Hex(Buffer.from(patched.text, 'utf8')) })
   }
-  step('anchor patch', 'ok', `${patchedFiles.length} files patched, +${addedBytes} B total`)
+  report.bindingCollectors = [...collectors]
+  step(
+    'anchor patch',
+    'ok',
+    `${patchedFiles.length} files patched, +${addedBytes} B total, patch text face passed (binding collector: ${collectors.size === 0 ? 'n/a' : [...collectors].join(' + ')})`,
+  )
 
   // Backup FIRST (§5): copy + hash-verify before any modification.
   let backup
@@ -2580,48 +2983,70 @@ export function reanchorAnchorSet(options) {
       step('patched input', 'refused', `${file.targetPath}: presence marker occurs ${markerCount} time(s) — this build is ALREADY PATCHED; reanchor classifies the PRISTINE face only (restore first or use an unpatched build)`)
       return { ok: false, refused: true, ...report, newVersion }
     }
-    const opFaces = file.ops.map((op) => ({ anchor: op.anchor, expected: 1, actual: countOccurrences(text, op.anchor) }))
-    classifications.push({ file, text, newSha, opFaces, alive: opFaces.every((op) => op.actual === op.expected) })
+    // Hand adaptation (ZCTX-030RC5): record ops that are dead fall back to
+    // the adaptation rules; every produced op is an exact literal op. The
+    // simulated patchFile run is also the patch text face gate.
+    const adapted = adaptOps(text, file, HAND_ADAPTED_OPS[file.targetPath] ?? [])
+    const simulated = adapted.drifted
+      ? undefined
+      : patchFile(text, { ...file, ops: adapted.ops, pristineSha256: newSha })
+    classifications.push({ file, text, newSha, adapted, simulated, alive: !adapted.drifted && simulated?.ok === true })
   }
 
-  // 5. Report the classification; a single DRIFTED target kills the
-  //    candidate (never guessing anchors) and yields analysis materials.
-  const drifted = classifications.filter((candidate) => !candidate.alive)
+  // 5. Report the classification; a single DRIFTED or face-refused target
+  //    kills the candidate (never guessing anchors, never landing text whose
+  //    dependencies the new build lacks) and yields analysis materials.
+  const refused = classifications.filter((candidate) => !candidate.alive)
   report.classification = classifications.map((candidate) => ({
     target: candidate.file.targetPath,
     oldPristineSha256: candidate.file.pristineSha256,
     newSha256: candidate.newSha,
-    class: candidate.alive ? 'ALIVE' : 'DRIFTED',
-    ops: candidate.opFaces,
+    class: candidate.alive
+      ? (candidate.adapted.faces.every((face) => face.kind === 'ALIVE') ? 'ALIVE' : 'ADAPTED')
+      : candidate.adapted.drifted ? 'DRIFTED' : 'FACE-REFUSED',
+    ops: candidate.adapted.faces.map((face) => ({
+      anchor: face.anchor,
+      kind: face.kind,
+      expected: 1,
+      actual: countOccurrences(candidate.text, face.anchor),
+      ...(face.was === undefined ? {} : { was: face.was }),
+    })),
+    ...(candidate.simulated?.ok === false ? { face: candidate.simulated.reason } : {}),
   }))
-  if (drifted.length > 0) {
-    step('anchor classification', 'refused', `${drifted.length}/${classifications.length} target(s) DRIFTED — candidate set NOT produced (never guessing anchors)`)
-    report.driftedMaterials = drifted.map((candidate) => ({
+  if (refused.length > 0) {
+    const driftedCount = refused.filter((candidate) => candidate.adapted.drifted).length
+    step('anchor classification', 'refused', `${driftedCount}/${classifications.length} target(s) DRIFTED, ${refused.length - driftedCount} patch-text-face refused — candidate set NOT produced (never guessing anchors)`)
+    report.driftedMaterials = refused.map((candidate) => ({
       target: candidate.file.targetPath,
       newSha256: candidate.newSha,
       oldPristineSha256: candidate.file.pristineSha256,
-      ops: candidate.opFaces.map((op) => ({
-        ...op,
-        ...(op.actual === 0 ? anchorTraceMaterial(candidate.text, op.anchor) : {}),
+      ...(candidate.simulated?.ok === false ? { face: candidate.simulated.reason } : {}),
+      ops: candidate.adapted.faces.filter((face) => face.kind === 'DRIFTED').map((face) => ({
+        anchor: face.was ?? face.anchor,
+        expected: 1,
+        actual: face.actual,
+        ...(face.actual === 0 ? anchorTraceMaterial(candidate.text, face.was ?? face.anchor) : {}),
       })),
     }))
-    report.recovery = 'adapt the dead anchors BY HAND against the new build (materials above: new/old SHA-256, expected-vs-actual counts, trace context), then re-run reanchor on the adapted probe entry'
+    report.recovery = 'add or adjust a hand-adaptation rule in HAND_ADAPTED_OPS (or adapt the region text) BY HAND against the new build, re-run the tests, then re-run reanchor'
     return { ok: false, refused: true, ...report, newVersion }
   }
-  step('anchor classification', 'ok', `5/5 targets ALIVE — anchors inherited verbatim, pristineSha256 updated to the new build's bytes`)
+  const adaptedTargets = report.classification.filter((entry) => entry.class === 'ADAPTED')
+  const adaptationNotes = adaptedTargets.flatMap((entry) => entry.ops.filter((op) => op.kind !== 'ALIVE').map((op) => `${entry.target.split('/').at(-3)}:${op.kind}`))
+  step('anchor classification', 'ok', `${classifications.length}/${classifications.length} targets OK (${adaptedTargets.length} via hand-adaptation rules${adaptationNotes.length === 0 ? '' : ` [${adaptationNotes.join(', ')}]`}); exact literal ops, patch text face passed, pristineSha256 updated to the new build's bytes`)
 
   // 6. The candidate data anchor set (same shape as the in-code entry + the
   //    metadata fields), validated by the SAME validator the loader uses.
   const candidate = {
     anchorSetVersion: PATCH_SET_VERSION,
     generatedAt: new Date().toISOString(),
-    sourceReport: `reanchor: anchors of ${PATCH_SET_VERSION} (built on 0.2.2-rc.3) re-validated against build ${newVersion} at ${appDir}; 5/5 anchors ALIVE (count==1), pristineSha256 updated to the new bytes; read-only extraction`,
+    sourceReport: `reanchor: anchors of ${PATCH_SET_VERSION} (built on 0.2.2-rc.3) re-validated against build ${newVersion} at ${appDir}; ${classifications.length}/${classifications.length} targets OK (${adaptedTargets.length} via hand-adaptation rules${adaptationNotes.length === 0 ? '' : ` [${adaptationNotes.join(', ')}]`}); exact literal ops, patch text face passed (binding collector: ${classifications[0]?.simulated?.collector ?? 'n/a'}), pristineSha256 updated to the new bytes; read-only extraction`,
     shellPackage: probeEntry.shellPackage,
     files: classifications.map((entry) => ({
       targetPath: entry.file.targetPath,
       pristineSha256: entry.newSha,
       presenceMarker: entry.file.presenceMarker,
-      ops: entry.file.ops,
+      ops: entry.adapted.ops,
     })),
   }
   const check = validateAnchorSetData(candidate, probeFiles.map((file) => file.targetPath))

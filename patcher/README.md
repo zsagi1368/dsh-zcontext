@@ -78,8 +78,8 @@ node patcher/zctx-patch.mjs preadapt      [--app-dir <dir>] [--yes] [--accept] [
    `EnableEmbeddedAsarIntegrityValidation='1'` 或 fuse 面不可读（sentinel 缺席/格式异常）
    → 拒收（打过补丁的 asar 必被运行时拒载）；`'r'`（removed=不强制）警告放行；
    无 exe 的非标布局（fixture/测试装置）诚实 skip。
-3. **版本门**：asar 根 package.json ∈ 支持集（现 `0.2.2-rc.3`，或数据锚集
-   `patcher/anchors/<version>.json`），否则拒收。
+3. **版本门**：asar 根 package.json ∈ 支持集（在码 `0.2.2-rc.3`，或数据锚集
+   `patcher/anchors/<version>.json`——现有 `0.2.2-rc.5`、`0.3.0-rc.5`），否则拒收。
 4. **逐文件面核**：五文件逐一判定 pristine / patched-exact（按 op 清单重建逐字节复算）/
    drifted——**全部 pristine 才继续；任一 drifted 拒收整个集合且不动盘**；混合面
    （部分 pristine + 部分 patched-exact）响亮拒收并附逐文件面。
@@ -203,6 +203,57 @@ count==1；错数据在动手前必被拒。加载器逐字段校验（元数据
 64-hex 哈希形态/锚串与 op 结构/锚唯一性），**存在但损坏的数据文件响亮拒收且绝不
 回退在码 map**；未知版本照旧拒绝。锚始终用精确串（count=1 实证），不用正则锚。
 端到端零人工编辑链路由 `tests/patcher-reanchor.spec.ts` 的 money test 锁定。
+
+## 手工适配通道与补丁文本面门（v0.3-hand，ZCTX-030RC5）
+
+0.3.0 暴露了"锚活着 ≠ 语义没断"：rc.4/rc.5 的五个目标文件里，agent-loop 的两处补丁块
+锚串仍 count==1，只有文件末尾的 `export { … };` 行漂移了（少了名字）；而该文件已不再
+`import` `SessionLogOffset`——被内联进来的 GuardObserver 要读它（第二次模型请求即
+ReferenceError）。也就是说，末行一旦重新落位，**仅看锚串存活**的检查就会放行一个作用域
+已断的构建。旧 `reanchor` 本身会在死掉的末行锚上拒收（实测 2/5 DRIFTED），缺口在
+"重锚之后"。两道机制补上：
+
+1. **手工适配规则 `HAND_ADAPTED_OPS`**（`zctx-patch.mjs`）：把已知的漂移形态写成
+   可复用的规则，`reanchor` 分类时先把规则解析成**精确字面 op**，再做既有断言：
+   - `kind: 'lastLine'`：锚定"文件最后一行是唯一的 `export { … };`"这类结构性位置
+     ——行内容变了也能重新落位（按新行文本重建锚与替换）；
+   - `ensureImport { from, name }`：模块作用域没有该绑定时，在既有 `import { … } from
+     "<from>"` 行里补上该名；**已有任何同名顶层绑定（导入或声明）即视为满足、不追加**
+     （追加就是重复声明）；该模块不再被导入 = 响亮 DRIFTED。
+   分类结果多出 `ADAPTED-lastLine` / `ADDED` 两类（连同 `ALIVE` / `DRIFTED` /
+   `FACE-REFUSED` 写进报告，候选 `ops` 即解析后的字面 op）；规则本身由
+   `tests/patcher-adapt.spec.ts` 锁定。**规则只描述已人工确认过的漂移**，新形态仍走
+   "DRIFTED → 人工"的旧路，不猜。
+2. **补丁文本面门 `patchTextFace`**（`patchFile` 末尾，仅对带 `targetPath` 的条目）：
+   对补丁后的模块文本做一次零执行的语义核对——补丁文本**读取**的绑定（按目标文件
+   列在 `PATCH_TEXT_READS`，如 agent-loop 的 `SessionLogOffset`、llm-pi-ai 的
+   `createHash`/`LlmError`）必须在补丁后的模块作用域中存在；补丁**声明**的新名字
+   不得与原文件已有的顶层绑定撞名。任一不满足 → 整个 patch 拒收（`dependency-missing:
+   <name>` / `name-collision: <name>`），并注明"BY HAND"。
+   - **两个方向不对称**：读绑定"收集器没看见"一定拒收（漏判不会放行）；而原文件里
+     "收集器没看见的声明"查不出撞名。所以绑定收集在能解析到 TypeScript 编译器时走
+     **语法树精确收集**（开发检出、计划任务环境；一条 `var` 的每个声明符、解构模式、
+     `export { local as alias }` 只算本地名、`export … from "m"` 在本模块不绑定任何名字——
+     按 AST 节点的 `moduleSpecifier` 判定），否则退回行级启发式（例如装进 profile 的插件
+     副本），其已知局限列在 `heuristicTopLevelBindings` 处，`reanchor` 报告与 `patchFile`
+     结果都会写明用的是哪一种。精确收集器是按属性名读 AST 的普通 JS，所以测试
+     `tests/patcher-collector-types.spec.ts` 会把它抽出来对照锁定的编译器做类型检查：
+     写错属性名 = 测试失败（而不是静默把转导出当成绑定）。
+   - **撞名检查只看顶格的 op**：只有匹配位置位于所在行第 0 列（行首无缩进）的 op 才可能
+     声明模块作用域绑定；缩进的 op 位于函数/类体内部，其文本里的声明属于那个作用域，
+     不参与撞名检查（否则会对真实构建误报 `name-collision`）。残留：缩进的 op 若在越过
+     外层花括号之后写出行首声明，不在本检查内——已落地的 op 没有这种形态。
+   - **补丁执行时用的是哪种收集器**：`patch` / `auto` 的 `anchor patch` 一步会写明
+     （例如 `patch text face passed (binding collector: heuristic)`），也写进返回的报告
+     （`bindingCollectors`）。装进 profile 的插件副本里没有编译器，所以那里是行级启发式；
+     这可以接受，因为补丁落盘的字节被前一步 `anchor hash gate` 钉死——必须逐文件等于锚集
+     记录的原始哈希，也就是 `reanchor` 在能解析到编译器的环境里用精确收集器验证过的那批字节。
+   - 在真实构建上验证：`node upgrade/face-on-build.mjs --asar <app.asar>`（0.2.2-rc.3、
+     0.2.2-rc.5、0.3.0-rc.5 均已 5/5 通过）。
+
+已落地的数据锚集：`patcher/anchors/0.2.2-rc.5.json`、`patcher/anchors/0.3.0-rc.5.json`
+（rc.4 与 rc.5 的五个目标文件逐字节相同，rc.4 可用 `reanchor --accept` 于
+`%LOCALAPPDATA%\zctx-patch\preadapt\0.3.0-rc.4\app` 按需落地）。
 
 ## 预适配官方升级（check-official / preadapt / auto 联动，v0.3-preadapt）
 

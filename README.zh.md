@@ -73,9 +73,16 @@ dsh plugin add github:zsagi1368/dsh-zcontext
 
    然后重启桌面应用。
 
-验证：设置页出现 **dsh-zcontext** 段（字段见[设置](#install)），会话里 `/zctx` 有应答。**桌面版诚实说明：**桌面组合下的 face 激活已完成探针设计但尚未真机验证（BENCH-L2 登记）——若桌面会话中工具或 status 段未出现，请带 `zctx_status` 输出提 issue；headless 组合已全量验证（见[开发](#development)）。
+验证：设置页出现 **dsh-zcontext** 段（字段见[设置](#install)），会话里 `/zctx` 有应答。**桌面版说明：**在官方桌面应用 **0.3.0-rc.5** 上，桌面组合已完成真机验证——左菜单入口、完整面板、宿主工具注册表列出四个工具、设置保存与宿主路由（`upgrade/verify-desktop.mjs`，真机 7/7，ZCTX-030RC5）。这些探针不发送模型请求：真实对话不在其覆盖内，可选补丁的请求期路径未经它们验证（见 `upgrade/README.md` 的*已知限制*）。其他桌面版本上 face 激活仍属探针设计；若桌面会话中工具或 status 段未出现，请带 `zctx_status` 输出提 issue。headless 组合已全量验证（见[开发](#development)）。
 
 升级：在桌面 profile 内重复同款 add 或 `pnpm update dsh-zcontext` 后重启应用（桌面 profile 独立维护自己的 packages 与 lockfile，与任何 npm CLI 安装互不共享）。
+
+**支持的宿主版本。** 插件本体已在 `0.3.0-rc.5` 上验证。可选的 base-context 补丁在 `0.2.2-rc.3`（在码锚集）与 `0.2.2-rc.5` / `0.3.0-rc.5`（`patcher/anchors/`）有锚集；未知版本一律拒收，从不猜。0.3.0 起每位桌面用户都该知道两件事：
+
+- **用工具请选标准模式会话。** 0.3.0 起内置*聊天*预设只提供 `web_search` / `web_fetch`，其余工具调用返回 `UNKNOWN_TOOL`（官方升级指南 `v0.3.0-rc.2/chat-tools`，随应用内置；已安装应用的 `dsh-web-app/presets/chat.patch.yml` 中为 `tool-registry-native: allow: [web_search, web_fetch]`，2026-12-25 读取）。四个 `zctx_*` 工具送达的是**标准**会话。引导段与 nudge 仍会进入聊天会话，而那里的模型无法据此调用工具。
+- **发往宿主的每个请求都需要桌面端凭据。** 0.3.0 的桌面壳会校验 webview 的 `Origin`，并在把请求转发给宿主前剥掉 `Origin`/`Host`；不带壳凭据的客户端会在任何插件路由运行之前收到 `403`（2026-12-25 真机实测）。因此面板的设置保存以"环回套接字 + Origin 缺失或同源"放行——规则与信任假设见[安全](#security)。
+
+官方应用再升级时，适配按 [`upgrade/README.md`](upgrade/README.md) 走——先读官方指南，再 `contract-check`，最后跑真机探针。
 
 <a id="the-four-tools"></a>
 ## 四个工具
@@ -258,7 +265,7 @@ v0.2.0 各段共用同一 schema：
 - **统计** — 累计折叠次数、净省 tokens（带 `measured`/`estimated` 口径标注）、回本次数（回本表）、三态样本占比、纯净样本占比（含可信度门判定）、重置台账摘要。
 - **设置** — 九个核心字段 + 四个 face 开关（`observe.enabled`、`patch.guardObserveEvents`、`autofold.enabled`、`preflightMode`）的表单。保存时**只经宿主 `configEditor.edit`** 写 profile overlay（从不直接写文件）；下次加载生效，不热更新已挂载的 face。无 `configEditor` 时表单只读。
 
-**授权** — bridge token 在运行时用 `node:crypto` randomBytes 生成，仅在本进程会话注入页面，永不写盘或日志。读操作接受 token、同源请求或 loopback socket；写操作更严：token，**或**同源**且** loopback。非授权请求返回 `403`；无 webServer 的 headless 宿主完全不注册路由。
+**授权** — bridge token 在运行时用 `node:crypto` randomBytes 生成，仅在本进程会话注入页面，永不写盘或日志。读操作接受 token、同源请求或 loopback socket。**写操作**（`POST /zctx-ui/api/config`）要求 token，**或** loopback socket **且**（同源 `Origin`，**或**完全没有 `Origin` 头）。出现的异源 `Origin`——包括字面量 `null`——一律拒绝；带了 token 但不对则直接拒绝（fail-closed）。*为什么接受缺失的 `Origin`（0.3.0，ZCTX-030RC5）：*桌面壳自己校验 webview 的 `Origin`（`dsh-app://app`），并在把请求转发给宿主前剥掉 `origin` 与 `host`（壳 `lib/main.js` 的 `forwardWebRequest`），所以面板的保存请求到达时没有 `Origin`。浏览器对跨源 `POST` 一定带 `Origin`，网页造不出这种形态；造得出的只有本机进程，而它们本就在机器的信任边界之内——并且在 0.3.0 上会更早被拦住：不带壳凭据的请求会被宿主以 `403 forbidden` 回绝，任何插件路由都不会运行（真机实测）。被拒绝的写返回 `403`，`detail` 只含四个布尔值（`token=… origin=… loopback=… same-origin=…`），绝不含任何头的值，也不含 token。无 webServer 的 headless 宿主完全不注册路由。
 
 **face 健康灯** — 三重探针（tools 是否注册 / guidance 是否注入 / observe+guard 是否在位），降级或缺席时向 stderr 写可见的 fail-soft 诊断，用于区分「UI 无数据」与「桌面 face 未激活」（不再静默失效）。该探针是机器可读的就绪信号，**不是**面在你机器上端到端可用的证明；真机三重证据仍属人工验收项。
 
@@ -286,6 +293,7 @@ v0.2.0 各段共用同一 schema：
 - **autoFold 的单纪元覆盖边界。** 同一单调纪元内（无 compaction/checkpoint 位移介入），一次已提交折叠会把可达区间压到 `minFoldableTokens` 地板之下——在按 checkpoint 对齐的吸收窗落地之前，每纪元一次折叠是如实的天花板（headless 实测；BENCH-report §12.3）。
 - **没有线缆级兜底。** 折叠只走官方 surface replace 通道。没有请求改写、没有 fetch 代理、没有提示词级截断兜底；通道不可用时，本插件不会退化成 hack 方案。
 - **跨 checkpoint 吸收要求边界对齐。** 折叠窗口吸收更早折叠的 checkpoint 时，窗口必须恰为 `[checkpoint, checkpoint]`；更宽的跨 checkpoint 窗口会被以明确理由拒收。
+- **不能与 billion-context 并用。** `billion-context`（0.1.219）关掉官方 compaction，并把所有 compaction 用途的请求改走它自己的中间件——2026-12-25 从已安装的包里读到：其 `dsh.bundle.patch.yml` 插入 `bili-native` 与 `bili-compaction-gate`，并把 `compaction-basic` 设为 `auto: false`、`command-compact` 设为 `disabled: true`。zcontext 的 preflight（`enforce`/`auto`）把判定溢出的请求交给官方 compaction，autoFold 走的是 `compaction` 用途——装了 billion-context 之后，前者无人接手，后者被错误路由，折叠换不来上游的节省。二者选一；若都要保留，把 zcontext 设为 `preflightMode: observe`。
 - **单会话范围。** `zctx_recall` 与台账都是每会话独立的；不做跨会话检索。
 - **估算器阈值未标定。** `attributionTimeWindowMs=90000`、`cleanSampleFloor=0.6`、`preflightMarginRatio=0.9` 是设计默认值，待真机标定；chars/3 估算器对高密度 CJK 的低估风险是已知隐患。`zctx_status` 会渲染校准统计，作为日后调整的依据——在此之前，`preflightMode: 'enforce'` 仅作 opt-in 高级用法。
 - **wire 域账本只覆盖 zctx 路由会话，且对象级哈希对 harness 边界之下全盲。** harness 域归一化前缀哈希只看得到 harness 事件——pi-ai 或传输栈在该边界之下做的一切（序列化、供应商特有封帧）对它们不可见；wire 域字节哈希看得到真实字节，但只存在于 S2 路由驱动的请求上。这是 v0.2.0 观测能力的诚实天花板，是声明出来的，不是糊过去的。
@@ -294,6 +302,7 @@ v0.2.0 各段共用同一 schema：
 ## 安全
 
 - **零网络、零遥测。** 本插件不打开任何 socket、不上报任何指标；没有 analytics、没有崩溃上报、没有回连。
+- **面板路由的授权**（`/zctx-ui/api/*`）：读操作接受运行时的 bridge token、同源请求或 loopback socket；唯一的写路由要求 token，或 loopback socket 且 `Origin` 同源或缺失。接受缺失 `Origin` 的分支，是因为 0.3.0 桌面壳在校验之后会剥掉该头，而且 0.3.0 上宿主自己的凭据检查位于每条路由之前（完整推理见[实时 UI 面板](#realtime-ui)的*授权*一段）。**已知限制，非本次引入：**同源分支是把 `Origin` 与 `Host` 头相比较，所以在没有上游检查的宿主上，DNS 重绑定页面可以满足它；它能触及的只有本地覆盖配置与只读快照。本次发布保持原样；是否收紧“缺失 `Origin`”这一分支，是留给仓库所有者的未决事项（ZCTX-030RC5）。
 - **会话数据留在本地。** 全部折叠状态都在本地会话日志（harness 自己的存储）里。插件保有零个独立数据文件；内存台账靠扫描该日志重建。
 - **模型伪造防御。** 模型无法「声称」一次没有发生的折叠：每次提交都经服务端验证（保护区、连续性、净缩门、摘要长度窗、原子批次），提交走 harness 自己的会话 append，模型看到的回执是原生 tool result——不是模型渲染的文本。
 - **折叠提交互斥。** 四个工具都不声明 `isConcurrencySafe`；缺省即官方的独占屏障语义，这正是提交路径的互斥前提。

@@ -36,6 +36,13 @@ export interface FaceEvidence {
 export interface FaceProbeState {
   readonly toolFaceRegistered: number
   readonly toolFaceBuilt: number
+  /**
+   * How many zctx tools the HOST tool registry lists (ZCTX-030RC5). The plugin's
+   * own `toolFaceRegistered` is bookkeeping; a session's tool list is drawn
+   * from the host registry (official guide tool-registry-roots), so a gap here
+   * means "registered but not delivered". undefined = the host cannot be asked.
+   */
+  readonly toolFaceInRegistry?: number
   readonly guidanceRegistered: boolean
   readonly observeWired: boolean
   readonly guardBridgePresent: boolean
@@ -111,7 +118,11 @@ export function detectFaceActivation(
       evidence.push({ signal: 'tools.register', ok: false, detail: 'ctx.tools.register capability absent' })
     } else if (state.toolFaceRegistered > 0) {
       toolsOk = true
-      evidence.push({ signal: 'tools.register', ok: true, detail: `registered=${state.toolFaceRegistered}` })
+      // Registration is the plugin's own bookkeeping; name what the host lists.
+      const delivered = state.toolFaceInRegistry === undefined
+        ? 'host registry query unavailable'
+        : `host registry lists=${state.toolFaceInRegistry}${state.toolFaceInRegistry === 0 ? ' (registered but NOT delivered)' : ''}`
+      evidence.push({ signal: 'tools.register', ok: true, detail: `registered=${state.toolFaceRegistered}, ${delivered}` })
     } else if (state.toolFaceBuilt > 0) {
       evidence.push({
         signal: 'tools.register',

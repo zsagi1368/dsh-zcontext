@@ -64,6 +64,8 @@ export interface PatchTextResult {
   readonly reason?: string
   readonly text?: string
   readonly byteLength?: number
+  /** Which top-level binding collector the patch text face ran with (targets with a path only). */
+  readonly collector?: BindingCollector
 }
 
 /** Pure text patch (v0.1 single-op helper): anchor uniqueness + idempotence. */
@@ -189,6 +191,8 @@ export interface PatchAsarResult {
   readonly appDir: string
   readonly asarPath: string
   readonly steps: readonly PatchStep[]
+  /** Which binding collector(s) the patch text face ran with; absent when no target carries a face. */
+  readonly bindingCollectors?: readonly BindingCollector[]
   readonly shellVersion?: string
   readonly backup?: { readonly dir: string; readonly asarSha256: string; readonly markerBackedUp: boolean }
   /** First target's before/after (v0.1 face; the per-file list is `files`). */
@@ -680,3 +684,37 @@ export function preadaptAnchorSet(args?: {
   updaterIdPath?: string
   localAppData?: string
 }): Promise<PreadaptResult>
+
+// ---- Hand-adaptation rules + patch text face (ZCTX-030RC5) ----
+/** `'typescript'` = exact syntax-tree collector; `'heuristic'` = line scanner with the limits listed in zctx-patch.mjs. */
+export type BindingCollector = 'typescript' | 'heuristic'
+/** Top-level bindings plus the collector that produced them. */
+export function topLevelBindingsDetailed(text: string): { names: Set<string>; collector: BindingCollector }
+/** Top-level bindings of a module (exact when the TypeScript compiler resolves, else the line heuristic). */
+export function topLevelBindings(text: string): Set<string>
+/** The line heuristic on its own — its known limits are documented in zctx-patch.mjs. */
+export function heuristicTopLevelBindings(text: string): Set<string>
+export const PATCH_TEXT_READS: Record<string, readonly string[]>
+export interface AdaptationRule {
+  replaces?: string
+  kind?: 'lastLine'
+  region?: string
+  ensureImport?: { from: string; name: string }
+}
+export const HAND_ADAPTED_OPS: Record<string, readonly AdaptationRule[]>
+export interface AdaptedFace {
+  kind: 'ALIVE' | 'ADAPTED' | 'ADAPTED-lastLine' | 'ADDED' | 'DRIFTED'
+  anchor: string
+  actual?: number
+  was?: string
+}
+export function adaptOps(
+  text: string,
+  record: ZctxPatchFileEntry,
+  rules?: readonly AdaptationRule[],
+): { ops: ZctxPatchFileEntry['ops']; faces: AdaptedFace[]; drifted: boolean }
+export function patchTextFace(
+  pristine: string,
+  patched: string,
+  entry: ZctxPatchFileEntry,
+): { ok: boolean; problems: { kind: 'name-collision' | 'dependency-missing'; name: string }[]; collector: BindingCollector }

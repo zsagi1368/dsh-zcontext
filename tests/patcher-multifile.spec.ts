@@ -32,7 +32,7 @@ import { dirname, join, sep } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as asar from '@electron/asar'
 
-import { SUPPORTED, normalizeEntry, patchAsar, patchFile, restoreAsar, spliceAsarMulti, statusAsar } from '../patcher/zctx-patch.mjs'
+import { SUPPORTED, normalizeEntry, patchAsar, patchFile, restoreAsar, spliceAsarMulti, statusAsar, topLevelBindingsDetailed } from '../patcher/zctx-patch.mjs'
 import type { ZctxPatchFileEntry, ZctxPatchSetEntry } from '../patcher/zctx-patch.d.mts'
 
 const asarNative = (path: string): string => path.split('/').join(sep)
@@ -51,6 +51,7 @@ const appClosed = () => 'no' as const
 // ---------------------------------------------------------------------------
 
 const FIX_LLM_PI_AI = [
+  'import { LlmError } from "@deepseek-ai/dsh-llm";',
   '// fixture llm-pi-ai lib/index.js',
   'import { createHash } from "node:crypto";',
   'class PiAdapter {',
@@ -274,6 +275,11 @@ describe('patchAsar: the five-file base-context set (P6-B)', () => {
     ])
     expect(result.files).toHaveLength(5)
     expect(result.files?.every((file) => file.delta > 0)).toBe(true)
+    // The patch step names the binding collector its patch text face ran with (review N4) —
+    // exact where the compiler resolves, a line heuristic inside an installed plugin.
+    const collector = topLevelBindingsDetailed('var a = 1;').collector
+    expect(result.bindingCollectors).toEqual([collector])
+    expect(result.steps.find((step) => step.name === 'anchor patch')?.detail).toContain(`patch text face passed (binding collector: ${collector})`)
 
     // Every target carries its patched face; every untouched file byte-identical.
     for (const [path, content] of Object.entries(FIXTURE_CONTENTS)) {
