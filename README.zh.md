@@ -77,7 +77,7 @@ dsh plugin add github:zsagi1368/dsh-zcontext
 
 升级：在桌面 profile 内重复同款 add 或 `pnpm update dsh-zcontext` 后重启应用（桌面 profile 独立维护自己的 packages 与 lockfile，与任何 npm CLI 安装互不共享）。
 
-**支持的宿主版本。** 插件本体已在 `0.3.0-rc.5` 上验证。可选的 base-context 补丁在 `0.2.2-rc.3`（在码锚集）与 `0.2.2-rc.5` / `0.3.0-rc.5`（`patcher/anchors/`）有锚集；未知版本一律拒收，从不猜。0.3.0 起每位桌面用户都该知道两件事：
+**支持的宿主版本。** 插件本体已在 `0.4.0-rc.1`（及 `0.3.0-rc.5`）上验证。可选的 base-context 补丁在 `0.2.2-rc.3`（在码锚集）与 `0.2.2-rc.5` / `0.3.0-rc.4` / `0.3.0-rc.5` / `0.4.0-rc.1`（`patcher/anchors/`）有锚集；未知版本一律拒收，从不猜。0.4.0-rc.1 把官方 compaction-basic 引擎重写了（`summaryToolResultLimits` + `shorten` → `pruneContent(content, limits)`）：补丁旧的 pressure 路径 `pruneSession` 预算 op 在新代码里没有调用点，按 obsolete 丢弃（绝不猜锚）；pruner 的 `limits` 参数已官方化；其余 guard-observe 目标原样可打（见 `patcher/README.md`）。0.3.0 起每位桌面用户都该知道两件事：
 
 - **用工具请选标准模式会话。** 0.3.0 起内置*聊天*预设只提供 `web_search` / `web_fetch`，其余工具调用返回 `UNKNOWN_TOOL`（官方升级指南 `v0.3.0-rc.2/chat-tools`，随应用内置；已安装应用的 `dsh-web-app/presets/chat.patch.yml` 中为 `tool-registry-native: allow: [web_search, web_fetch]`，2026-12-25 读取）。四个 `zctx_*` 工具送达的是**标准**会话。引导段与 nudge 仍会进入聊天会话，而那里的模型无法据此调用工具。
 - **发往宿主的每个请求都需要桌面端凭据。** 0.3.0 的桌面壳会校验 webview 的 `Origin`，并在把请求转发给宿主前剥掉 `Origin`/`Host`；不带壳凭据的客户端会在任何插件路由运行之前收到 `403`（2026-12-25 真机实测）。因此面板的设置保存以"环回套接字 + Origin 缺失或同源"放行——规则与信任假设见[安全](#security)。

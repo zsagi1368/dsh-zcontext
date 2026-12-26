@@ -5,6 +5,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com); versioning follow
 
 ## [Unreleased]
 
+### Added — official desktop 0.4.0-rc.1 adaptation (ZCTX-040RC1, 2026-12-26)
+
+- **0.4.0-rc.1 anchor set landed** (`patcher/anchors/0.4.0-rc.1.json`, 5/5 targets,
+  `face-on-build` 5/5 on the rc.1 `app.asar`). Official 0.4.0-rc.1 rebuilt the
+  compaction engine: compaction-basic runs `summaryToolResultLimits` + `shorten` →
+  `pruneContent(content, limits)` and the pressure path no longer calls
+  `pruneSession`; the pruner's `pruneContent(blocks, limits)` carries `limits`
+  officially. The record's old pressure-path pruneSession budget op and the three
+  numeric `limitChars` ops have no counterpart there — a new `kind: 'obsolete'`
+  adaptation rule drops them (face `OBSOLETE`, never re-anchored); the guard-observe
+  targets patch unchanged (llm-pi-ai 7 ops, agent-loop 4 incl. the added
+  `SessionLogOffset` import, session 1). The record's `limitFor` returns a
+  dual-host value: `undefined` (uniform config) or a limits config object for
+  0.4.0+ whose non-enumerable `valueOf` coerces to the numeric cap the 0.2.2/0.3.0
+  `limitChars` comparisons use.
+- **LLM map entries declared on `@deepseek-ai/dsh-llm/types`** (upgrade guide
+  `v0.4.0-alpha.3/llm-type-map-declarations`): `src/types/message-source.d.ts`
+  merges `MessageSourceMap` there instead of the package root (type-only).
+
 ### Changed — DNS-rebinding guard, stable 7z pin, rc.4 anchor set (ZCTX-HARDEN, 2026-12-26)
 
 - **Every token-less panel-route arm now requires a loopback `Host` name.**

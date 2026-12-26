@@ -217,13 +217,16 @@ ReferenceError）。也就是说，末行一旦重新落位，**仅看锚串存�
    可复用的规则，`reanchor` 分类时先把规则解析成**精确字面 op**，再做既有断言：
    - `kind: 'lastLine'`：锚定"文件最后一行是唯一的 `export { … };`"这类结构性位置
      ——行内容变了也能重新落位（按新行文本重建锚与替换）；
+   - `kind: 'obsolete'`：该 record op 在新构建里**没有对应物**（官方把这段代码重写了），
+     按 OBSOLETE 丢弃、绝不猜锚；只在锚已死时触发（锚还活着就照旧走 ALIVE）。首个用例 =
+     0.4.0-rc.1 的 compaction-basic / pruner 重写（见下）。
    - `ensureImport { from, name }`：模块作用域没有该绑定时，在既有 `import { … } from
      "<from>"` 行里补上该名；**已有任何同名顶层绑定（导入或声明）即视为满足、不追加**
      （追加就是重复声明）；该模块不再被导入 = 响亮 DRIFTED。
-   分类结果多出 `ADAPTED-lastLine` / `ADDED` 两类（连同 `ALIVE` / `DRIFTED` /
+   分类结果多出 `ADAPTED-lastLine` / `OBSOLETE` / `ADDED` 几类（连同 `ALIVE` / `DRIFTED` /
    `FACE-REFUSED` 写进报告，候选 `ops` 即解析后的字面 op）；规则本身由
-   `tests/patcher-adapt.spec.ts` 锁定。**规则只描述已人工确认过的漂移**，新形态仍走
-   "DRIFTED → 人工"的旧路，不猜。
+   `tests/patcher-adapt.spec.ts` / `tests/patcher-adapt-040rc1.spec.ts` 锁定。
+   **规则只描述已人工确认过的漂移**，新形态仍走 "DRIFTED → 人工"的旧路，不猜。
 2. **补丁文本面门 `patchTextFace`**（`patchFile` 末尾，仅对带 `targetPath` 的条目）：
    对补丁后的模块文本做一次零执行的语义核对——补丁文本**读取**的绑定（按目标文件
    列在 `PATCH_TEXT_READS`，如 agent-loop 的 `SessionLogOffset`、llm-pi-ai 的
@@ -249,13 +252,25 @@ ReferenceError）。也就是说，末行一旦重新落位，**仅看锚串存�
      这可以接受，因为补丁落盘的字节被前一步 `anchor hash gate` 钉死——必须逐文件等于锚集
      记录的原始哈希，也就是 `reanchor` 在能解析到编译器的环境里用精确收集器验证过的那批字节。
    - 在真实构建上验证：`node upgrade/face-on-build.mjs --asar <app.asar>`（0.2.2-rc.3、
-     0.2.2-rc.5、0.3.0-rc.5 均已 5/5 通过）。
+     0.2.2-rc.5、0.3.0-rc.5、0.4.0-rc.1 均已 5/5 通过）。
 
 已落地的数据锚集：`patcher/anchors/0.2.2-rc.5.json`、`patcher/anchors/0.3.0-rc.4.json`、
-`patcher/anchors/0.3.0-rc.5.json`（rc.4 与 rc.5 的五个目标文件逐字节相同，两份锚集的
-files 段相同；rc.4 于 2026-12-26 用 `reanchor --accept` 于
+`patcher/anchors/0.3.0-rc.5.json`、`patcher/anchors/0.4.0-rc.1.json`（rc.4 与 rc.5 的五个目标
+文件逐字节相同，两份锚集的 files 段相同；rc.4 于 2026-12-26 用 `reanchor --accept` 于
 `%LOCALAPPDATA%\zctx-patch\preadapt\0.3.0-rc.4\app` 落地，`face-on-build --asar
 <…>\preadapt\0.3.0-rc.4\app\resources\app.asar` 5/5）。
+
+**0.4.0-rc.1（ZCTX-040RC1，2026-12-26）**：官方把 compaction 引擎重写——compaction-basic
+走 `summaryToolResultLimits` + `shorten` → `pruneContent(content, limits)`，pressure 路径不再
+调用 `pruneSession`；pruner 的 `pruneContent(blocks, limits)` 官方带了 `limits` 参数。因此
+锚集 0.4.0-rc.1 的 ops：llm-pi-ai 7、agent-loop 4（含 ADDED import）、session 1（同前）；
+compaction-basic 1（原 `pruneSession` 预算 op 标 OBSOLETE，仅保留 budget 区块）；
+pruner 5（原 `limitChars` 三条 op 标 OBSOLETE；`pruneSession` opts、声明分支、`limitFor`、
+L3 词汇、export 行保留）。`limitFor` 改为**双宿主**返回：`undefined` 走 `this.config`；
+有 cap 时返回 limits 配置对象（`{thresholdChars, headChars, tailChars}`，供 0.4.0+ 的
+`resolveConfig(limits)`），并用**不可枚举 `valueOf`** 让同一值在 0.2.2/0.3.0 的数值
+`limitChars` 比较里也能强制转成数字（`Object.keys` 仍只有三个配置键）。
+`face-on-build` rc.1 5/5；`reanchor --accept` 于 `%LOCALAPPDATA%\zctx-patch\preadapt\0.4.0-rc.1\app`。
 
 ## 预适配官方升级（check-official / preadapt / auto 联动，v0.3-preadapt）
 

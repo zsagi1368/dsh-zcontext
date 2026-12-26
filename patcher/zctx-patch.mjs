@@ -1021,6 +1021,10 @@ export function patchTextFace(pristine, patched, entry) {
  * always (additive; a no-op when the build already satisfies them).
  *   { replaces, kind: 'lastLine', region }  the trailing `export { … };` line
  *                                            carries `region` before it
+ *   { replaces, kind: 'obsolete' }           the record op has no counterpart
+ *                                            in the new build (the official
+ *                                            code was redesigned): dropped,
+ *                                            face OBSOLETE — never guessed
  *   { ensureImport: { from, name } }         the inlined text reads `name`
  */
 export const HAND_ADAPTED_OPS = {
@@ -1030,6 +1034,22 @@ export const HAND_ADAPTED_OPS = {
   'dsh/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js': [
     { replaces: 'export { AgentLoop, AgentLoop as default, CONFIGURED_AGENT_IDENTITIES_KEY, DEFAULT_MAX_PARALLEL_TOOL_CALLS };', kind: 'lastLine', region: ZCTX_REGION_AGENT_LOOP_GUARD },
     { ensureImport: { from: '@deepseek-ai/dsh-session', name: 'SessionLogOffset' } },
+  ],
+  // 0.4.0-rc.1 (ZCTX-040RC1): compaction-basic was rebuilt — pressure compaction
+  // carries summaryToolResultLimits and shortens tool results through
+  // pruneContent(content, limits); the old pressure-path pruneSession call the
+  // record op hooks no longer exists. That op is obsolete, not re-anchored.
+  'dsh/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js': [
+    { replaces: '\t\tif (prune !== void 0) {\n\t\t\tprune.pruneSession(agent.session);', kind: 'obsolete' },
+  ],
+  // 0.4.0-rc.1: pruneContent(blocks, limits) is official now (a limits config
+  // object validated by resolveConfig), so the record's three limitChars ops
+  // are obsolete. pruneSession opts, the declaration branch and limitFor stay
+  // alive; limitFor returns a dual-host value (see its comment).
+  'dsh/node_modules/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js': [
+    { replaces: '\tpruneContent(blocks) {', kind: 'obsolete' },
+    { replaces: '\t\tif (totalChars <= this.config.thresholdChars) return null;', kind: 'obsolete' },
+    { replaces: '\t\tif (charsAfter > this.config.thresholdChars || charsAfter >= totalChars) throw new Error("tool-result prune: replacement must be smaller and within threshold");', kind: 'obsolete' },
   ],
 }
 
@@ -1071,6 +1091,12 @@ export function adaptOps(text, record, rules = []) {
       continue
     }
     const rule = rules.find((candidate) => candidate.replaces === op.anchor)
+    if (rule !== undefined && rule.kind === 'obsolete') {
+      // The record op has no counterpart in this build (official redesign):
+      // dropped, never guessed. Only reachable when the anchor is dead.
+      faces.push({ kind: 'OBSOLETE', anchor: op.anchor, actual })
+      continue
+    }
     const adapted = rule === undefined ? undefined : applyAdaptationRule(text, rule)
     if (adapted === undefined) {
       faces.push({ kind: 'DRIFTED', anchor: op.anchor, actual })
@@ -1327,17 +1353,24 @@ export const SUPPORTED = {
               + '\t\t};\n'
               + '\t}\n'
               + '\t/**\n'
-              + '\t * Resolve the effective code-point threshold for one candidate: a\n'
-              + '\t * declared prunable result honors opts.byteCapPerResult; the uniform\n'
-              + '\t * threshold applies whenever the declaration is absent or the cap\n'
-              + '\t * cannot represent a valid replacement.\n'
+              + '\t * Resolve the effective limit for one candidate: a declared prunable\n'
+              + '\t * result honors opts.byteCapPerResult; undefined means the uniform\n'
+              + '\t * configured threshold applies (both pruneContent shapes default it).\n'
+              + '\t * A cap returns a dual-host value (ZCTX-040RC1): a limits config object\n'
+              + '\t * for 0.4.0+ pruneContent(blocks, limits), with a non-enumerable valueOf\n'
+              + '\t * so the same value coerces to the numeric limitChars the 0.2.2/0.3.0\n'
+              + '\t * pruneContent(blocks, limitChars) compares use (Object.keys stays the\n'
+              + '\t * three config keys, so resolveConfig accepts it).\n'
               + '\t */\n'
               + '\tlimitFor(declared, opts) {\n'
-              + '\t\tif (declared === void 0) return this.config.thresholdChars;\n'
+              + '\t\tif (declared === void 0) return void 0;\n'
               + '\t\tconst cap = opts.byteCapPerResult;\n'
-              + '\t\tif (typeof cap !== "number" || !Number.isFinite(cap) || cap <= 0) return this.config.thresholdChars;\n'
+              + '\t\tif (typeof cap !== "number" || !Number.isFinite(cap) || cap <= 0) return void 0;\n'
               + '\t\tconst minRepresentable = this.config.headChars + codePointLength(PRUNE_MARKER) + this.config.tailChars;\n'
-              + '\t\treturn cap >= minRepresentable ? cap : this.config.thresholdChars;\n'
+              + '\t\tif (!(cap >= minRepresentable)) return void 0;\n'
+              + '\t\tconst limits = { thresholdChars: cap, headChars: this.config.headChars, tailChars: this.config.tailChars };\n'
+              + '\t\tObject.defineProperty(limits, "valueOf", { value: () => cap, enumerable: false });\n'
+              + '\t\treturn limits;\n'
               + '\t}\n'
               + '};',
           },
