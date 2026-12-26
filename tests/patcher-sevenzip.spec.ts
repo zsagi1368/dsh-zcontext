@@ -39,6 +39,9 @@ describe('locateSevenZip: app-managed pin (ZCTX-HARDEN)', () => {
     expect(hit).toMatchObject({ ok: true, path: 'C:/volatile/trae/7z.exe', source: 'path-lookup', volatile: true })
     const miss = locateSevenZip({ managedPath: join(dir, 'absent.exe'), standardPaths: [], whereImpl: () => undefined })
     expect(miss.ok).toBe(false)
+    // The not-found message names the app-managed copy it looked for (review S1).
+    expect(miss.reason).toContain('app-managed')
+    expect(miss.guidance).toContain('zctx-patch')
   })
 
   it('explicit path and standard install still outrank the managed copy', () => {

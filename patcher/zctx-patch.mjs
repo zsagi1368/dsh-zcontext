@@ -3599,8 +3599,8 @@ export function locateSevenZip(options = {}) {
   }
   return {
     ok: false,
-    reason: '7-Zip not found (standard install dirs and PATH lookup all missed)',
-    guidance: 'install 7-Zip into C:\\Program Files\\7-Zip (https://www.7-zip.org/), or pass --seven-zip <path to 7z.exe>',
+    reason: `7-Zip not found (standard install dirs, app-managed copy ${managedPath ?? managedSevenZipPath()} and PATH lookup all missed)`,
+    guidance: `install 7-Zip into C:\\Program Files\\7-Zip (https://www.7-zip.org/), copy 7z.exe + 7z.dll into ${managedSevenZipPath()}, or pass --seven-zip <path to 7z.exe>`,
   }
 }
 
@@ -3781,7 +3781,7 @@ export async function preadaptAnchorSet(options = {}) {
       log('download', `ok — size + sha512 verified (${sizeMb})`)
     }
 
-    // 5. Locate 7-Zip (explicit → standard → volatile PATH hit, flagged).
+    // 5. Locate 7-Zip (explicit → standard install → app-managed copy → volatile PATH hit, flagged).
     const sevenZip = locate7zImpl({ explicitPath: sevenZipPath })
     if (!sevenZip.ok) {
       return finish('no-7zip', `${sevenZip.reason} — ${sevenZip.guidance ?? ''}`, 1, { check })
