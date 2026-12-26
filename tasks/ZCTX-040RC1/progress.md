@@ -24,4 +24,5 @@ Trigger: user 2026-12-26 — "已在DSH桌面版中发送一轮会话。升级�
 | 17 | 12-26 18:44Z | done | rework `dc3840e`: obsolete rules carry `witness` (fail-closed; no witness → DRIFTED), patcher/README lists + witness doc, basic anchor pinned in test; 43 files / 852 tests; lint 0 |
 | 18 | 12-26 18:45Z | done | merge `--no-ff` → `2c308ce8a07747c203a92ec7187876d3609f352f`; tag `zctx-040rc1-20261226b`; pushed |
 | 19 | 12-26 18:46Z | done | pin `#aa76dcc…` → `#2c308ce8a077…` (backup `del/20261226-zctx-040rc1b-pin/`); pnpm install 4s; witness rules installed; app started w/ DevTools → verify-desktop **7/7 PASS** → closed → restarted normally (pid 536) |
-| 20 | 12-26 18:4xZ | in progress | re-review round 2 (fresh reviewer, brief `handoffs/review-round2-brief.md`); lessons Z58–Z62 + RSI + memory done; repo task-doc refresh + worktree cleanup pending |
+| 20 | 12-26 19:00Z | done | re-review round 2: **100/100 PASS** — S1–S4 all FIXED, 0 new findings (`handoffs/review-ZCTX-040RC1.md` addendum at line 87) |
+| 21 | 12-26 19:0xZ | done | ledger verdict + task docs with addendum committed (`20a04d3`, pushed); worktree removed (junction unlinked), branch deleted; app running normally (no debug port); remote main = 20a04d3 |
