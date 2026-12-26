@@ -251,9 +251,11 @@ ReferenceError）。也就是说，末行一旦重新落位，**仅看锚串存�
    - 在真实构建上验证：`node upgrade/face-on-build.mjs --asar <app.asar>`（0.2.2-rc.3、
      0.2.2-rc.5、0.3.0-rc.5 均已 5/5 通过）。
 
-已落地的数据锚集：`patcher/anchors/0.2.2-rc.5.json`、`patcher/anchors/0.3.0-rc.5.json`
-（rc.4 与 rc.5 的五个目标文件逐字节相同，rc.4 可用 `reanchor --accept` 于
-`%LOCALAPPDATA%\zctx-patch\preadapt\0.3.0-rc.4\app` 按需落地）。
+已落地的数据锚集：`patcher/anchors/0.2.2-rc.5.json`、`patcher/anchors/0.3.0-rc.4.json`、
+`patcher/anchors/0.3.0-rc.5.json`（rc.4 与 rc.5 的五个目标文件逐字节相同，两份锚集的
+files 段相同；rc.4 于 2026-12-26 用 `reanchor --accept` 于
+`%LOCALAPPDATA%\zctx-patch\preadapt\0.3.0-rc.4\app` 落地，`face-on-build --asar
+<…>\preadapt\0.3.0-rc.4\app\resources\app.asar` 5/5）。
 
 ## 预适配官方升级（check-official / preadapt / auto 联动，v0.3-preadapt）
 
@@ -295,8 +297,10 @@ version/files[].url/size/sha512/stagingPercentage/releaseDate → 与已装版�
    显式报，如 "~285.7 MB"）；
 4. **下载**：GET 安装包 → size + sha512（feed 为权威，与 electron-updater 同信任根）
    双校验 → 不匹配 = **删残留 + 响亮 exit 1**；
-5. **7z 双层提取**：7z 定位顺序 = 显式 `--seven-zip` → 标准安装位 → PATH 查找
-   （命中即标 **VOLATILE**——如 TRAE 捆绑位，随宿主更新/卸载可能消失）；全部缺席
+5. **7z 双层提取**：7z 定位顺序 = 显式 `--seven-zip` → 标准安装位 → 应用自管副本
+   `%LOCALAPPDATA%\zctx-patch\bin\7z.exe`（`managedSevenZipPath()`，稳定）→ PATH 查找
+   （命中即标 **VOLATILE**——如 TRAE 捆绑位，随宿主更新/卸载可能消失；把 7z.exe 与
+   7z.dll 复制到自管副本即可转稳）；全部缺席
    → 响亮拒绝 + 安装指引；`7z x 安装包` → `$PLUGINSDIR/app-64.7z`（或 .zip，U2
    兼容两态）→ `7z x` → 完整 app 树；断言 asar+exe 在场且版本 == feedVersion；
 6. **fuse 前置检查（DR5-4）**：对提取树 exe 实读 fuse 线——integrity 必须 '0'

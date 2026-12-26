@@ -29,6 +29,7 @@ import {
   describeWriteRefusal,
   authorizeRequest,
   authorizeWrite,
+  isLoopbackHost,
   unknownFaceHealth,
   type ConfigView,
   type ConfigWriteResult,
@@ -124,7 +125,10 @@ function mockReq(init: {
   const req = {
     method: init.method ?? 'GET',
     url: init.url ?? '/zctx-ui',
-    headers: init.headers ?? {},
+    // ZCTX-HARDEN: a token-less request must carry a loopback Host name
+    // (DNS-rebinding guard); a real request always has one, so the default
+    // request models one — pass `{ host: '' }` to exercise the absent-Host case.
+    headers: { host: '127.0.0.1:18787', ...(init.headers ?? {}) },
     socket: { remoteAddress: init.remoteAddress ?? '127.0.0.1' },
     async *[Symbol.asyncIterator]() {
       if (init.body !== undefined) yield Buffer.from(init.body, 'utf8')
@@ -401,16 +405,44 @@ describe('ZCTX-UI D2: bridge token authorization (V4)', () => {
     expect(authorizeWrite(mockReq({ headers: { origin: 'dsh-app://app', host: '127.0.0.1:59805' }, remoteAddress: '127.0.0.1' }), token)).toBe(false)
   })
 
-  it('authorizeWrite: NO origin header + loopback writes (0.3.0 desktop shell strips origin before the Host); never from a remote socket', () => {
+  it('authorizeWrite: NO origin header + loopback writes (0.3.0 desktop shell strips origin before the Host); never from a remote socket, never without a loopback Host', () => {
     // ZCTX-030RC5: the official shell's forwardWebRequest validates the webview
     // origin itself, deletes `origin`/`host`, then forwards — a panel save
     // reached the plugin with no origin header and the old rule answered 403.
+    // The shell's Node fetch then sets Host from the target URL (127.0.0.1:<port>),
+    // and ZCTX-HARDEN requires that loopback Host name.
     // Browsers always attach Origin to a cross-origin POST, so an absent one
     // is a local client, not a web page.
     expect(authorizeWrite(mockReq({ headers: {}, remoteAddress: '127.0.0.1' }), token)).toBe(true)
     expect(authorizeWrite(mockReq({ headers: { host: '127.0.0.1:59805' }, remoteAddress: '::1' }), token)).toBe(true)
+    expect(authorizeWrite(mockReq({ headers: { host: '[::1]:59805' }, remoteAddress: '::1' }), token)).toBe(true)
+    expect(authorizeWrite(mockReq({ headers: { host: '' }, remoteAddress: '127.0.0.1' }), token)).toBe(false)
     expect(authorizeWrite(mockReq({ headers: {}, remoteAddress: '8.8.8.8' }), token)).toBe(false)
     expect(authorizeWrite({ headers: {} }, token)).toBe(false) // no socket → fail closed (mockReq defaults to loopback)
+  })
+
+  it('authorizeWrite: a DNS-rebinding origin (Origin == Host == a non-loopback name) is refused — the loopback-Host guard (ZCTX-HARDEN)', () => {
+    // A page on evil.example resolving to 127.0.0.1 sends Origin evil.example
+    // AND Host evil.example: same-origin would pass on a host without the
+    // desktop shell's upstream check. The loopback Host name requirement refuses it.
+    const rebound = mockReq({
+      headers: { origin: 'http://evil.example:18787', host: 'evil.example:18787' },
+      remoteAddress: '127.0.0.1',
+    })
+    expect(authorizeWrite(rebound, token)).toBe(false)
+    expect(authorizeRequest(rebound, token)).toBe(false)
+    // A loopback-sounding hostname that is NOT loopback is refused too.
+    expect(isLoopbackHost(mockReq({ headers: { host: '127.0.0.1.evil.example:18787' } }))).toBe(false)
+    expect(isLoopbackHost(mockReq({ headers: { host: 'localhost.evil.example' } }))).toBe(false)
+    // Plain loopback names pass, with or without a port; IPv6 brackets are parsed.
+    for (const host of ['127.0.0.1:18787', '127.0.0.1', 'localhost:18787', 'LOCALHOST', '[::1]:18787']) {
+      expect(isLoopbackHost(mockReq({ headers: { host } })), host).toBe(true)
+    }
+    expect(isLoopbackHost(mockReq({ headers: { host: '' } }))).toBe(false)
+    expect(isLoopbackHost({ headers: {} })).toBe(false)
+    // Same-origin page on a loopback name still passes both arms.
+    expect(authorizeWrite(mockReq({ headers: { origin: 'http://localhost:18787', host: 'localhost:18787' } }), token)).toBe(true)
+    expect(authorizeRequest(mockReq({ headers: { origin: 'http://127.0.0.1:18787', host: '127.0.0.1:18787' } }), token)).toBe(true)
   })
 
   it('authorizeWrite: a present wrong token fails closed — no fall-through to the loopback arm', () => {
@@ -426,9 +458,15 @@ describe('ZCTX-UI D2: bridge token authorization (V4)', () => {
       headers: { origin: 'http://evil.example', host: 'localhost:5173', 'x-zctx-token': 'secret-shaped-value' },
       remoteAddress: '8.8.8.8',
     }))
-    expect(detail).toBe('token=present origin=present loopback=false same-origin=false')
+    expect(detail).toBe('token=present origin=present loopback=false loopback-host=true same-origin=false')
+    const reboundDetail = describeWriteRefusal(mockReq({
+      headers: { origin: 'http://evil.example:18787', host: 'evil.example:18787' },
+      remoteAddress: '127.0.0.1',
+    }))
+    expect(reboundDetail).toBe('token=absent origin=present loopback=true loopback-host=false same-origin=true')
     expect(detail).not.toContain('secret-shaped-value')
     expect(detail).not.toContain('evil.example')
+    expect(reboundDetail).not.toContain('evil.example')
   })
 })
 
@@ -605,10 +643,13 @@ describe('ZCTX-UI D2: native WebRoutes (V2/V3)', () => {
     expect(editCalls[0].entry).toMatchObject({ options: { id: 'dsh-zcontext' } })
   })
 
-  it('POST /zctx-ui/api/config from the 0.3.0 desktop shell — NO origin, NO host, NO token, loopback socket — saves (200, edit once)', async () => {
+  it('POST /zctx-ui/api/config from the 0.3.0 desktop shell — NO origin, NO token, loopback socket + loopback Host — saves (200, edit once)', async () => {
     // ZCTX-030RC5: the desktop shell validates the webview Origin itself and
     // strips origin/host before forwarding to the Host; on the real device this
     // exact shape answered 403 until the write rule took the absent-origin arm.
+    // ZCTX-HARDEN: the shell's Node fetch sets Host from the target URL, so the
+    // forwarded request carries `Host: 127.0.0.1:<port>` (mockReq's default) and
+    // that loopback Host name is now required for every token-less arm.
     const { routes } = setup()
     const patch = { maxFoldFraction: 0.5 }
     const res = await call(
@@ -619,6 +660,22 @@ describe('ZCTX-UI D2: native WebRoutes (V2/V3)', () => {
     expect(JSON.parse(res.body)).toEqual({ ok: true })
     expect(editCalls).toHaveLength(1)
     expect(editCalls[0].patch).toEqual(patch)
+  })
+
+  it('POST /zctx-ui/api/config with a non-loopback Host (DNS-rebinding shape) → 403, never calls edit (ZCTX-HARDEN)', async () => {
+    const { routes } = setup()
+    const res = await call(
+      routes.get('/zctx-ui/api/config')!,
+      mockReq({
+        method: 'POST',
+        headers: { origin: 'http://evil.example:18787', host: 'evil.example:18787' },
+        remoteAddress: '127.0.0.1',
+        body: JSON.stringify({ maxFoldFraction: 0.5 }),
+      }),
+    )
+    expect(res.status).toBe(403)
+    expect(editCalls).toHaveLength(0)
+    expect(JSON.parse(res.body).detail).toContain('loopback-host=false')
   })
 
   it('POST rejects unknown keys (400) and never calls edit', async () => {
@@ -714,7 +771,7 @@ describe('ZCTX-UI D2: native WebRoutes (V2/V3)', () => {
       mockReq({ method: 'POST', remoteAddress: '8.8.8.8', headers: { origin: 'http://evil.example', host: 'localhost:5173' } }),
     )
     expect(res.status).toBe(403)
-    expect(JSON.parse(res.body)).toEqual({ ok: false, error: 'unauthorized', detail: 'token=absent origin=present loopback=false same-origin=false' })
+    expect(JSON.parse(res.body)).toEqual({ ok: false, error: 'unauthorized', detail: 'token=absent origin=present loopback=false loopback-host=true same-origin=false' })
   })
 
   it('POST remote non-loopback without token → 403 (write tightened)', async () => {

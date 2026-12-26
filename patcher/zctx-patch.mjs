@@ -3548,15 +3548,30 @@ export function defaultPreadaptWorkRoot() {
 }
 
 /**
+ * App-managed stable 7-Zip location: `%LOCALAPPDATA%\zctx-patch\bin\7z.exe`.
+ * A copy pinned here survives its source (a PATH hit may be another app's
+ * bundled 7z — e.g. a TRAE-managed one — whose location is volatile).
+ */
+export function managedSevenZipPath() {
+  const base = process.env.LOCALAPPDATA !== undefined && process.env.LOCALAPPDATA !== ''
+    ? process.env.LOCALAPPDATA
+    : join(homedir(), 'AppData', 'Local')
+  return join(base, 'zctx-patch', 'bin', '7z.exe')
+}
+
+/**
  * Locate 7-Zip for the NSIS double extraction. Probe order: explicit path →
- * the two standard install dirs (stable) → `where 7z` (LAST: a PATH hit may
- * be a host app's bundled tool — e.g. a TRAE-managed 7z — whose location is
- * VOLATILE and is flagged as such, RES-PATCH-DEEPEN [DR2-2]).
+ * the two standard install dirs → the app-managed copy (`managedSevenZipPath`,
+ * stable — pin a 7z.exe(+7z.dll) there when the only hit is a volatile one) →
+ * `where 7z` (LAST: a PATH hit may be a host app's bundled tool — e.g. a
+ * TRAE-managed 7z — whose location is VOLATILE and is flagged as such,
+ * RES-PATCH-DEEPEN [DR2-2]).
  */
 export function locateSevenZip(options = {}) {
   const {
     explicitPath = undefined,
     platform = process.platform,
+    managedPath = managedSevenZipPath(),
     standardPaths = ['C:\\Program Files\\7-Zip\\7z.exe', 'C:\\Program Files (x86)\\7-Zip\\7z.exe'],
     whereImpl = (name) => {
       const probed = spawnSync('where', [name], { encoding: 'utf8' })
@@ -3575,14 +3590,17 @@ export function locateSevenZip(options = {}) {
   for (const candidate of standardPaths) {
     if (existsSync(candidate)) return { ok: true, path: candidate, source: 'standard-install', volatile: false }
   }
+  if (managedPath !== undefined && managedPath !== '' && existsSync(managedPath)) {
+    return { ok: true, path: managedPath, source: 'app-managed', volatile: false }
+  }
   const found = whereImpl('7z')
   if (found !== undefined) {
     return { ok: true, path: found, source: 'path-lookup', volatile: true }
   }
   return {
     ok: false,
-    reason: '7-Zip not found (standard install dirs and PATH lookup all missed)',
-    guidance: 'install 7-Zip into C:\\Program Files\\7-Zip (https://www.7-zip.org/), or pass --seven-zip <path to 7z.exe>',
+    reason: `7-Zip not found (standard install dirs, app-managed copy ${managedPath ?? managedSevenZipPath()} and PATH lookup all missed)`,
+    guidance: `install 7-Zip into C:\\Program Files\\7-Zip (https://www.7-zip.org/), copy 7z.exe + 7z.dll into ${managedSevenZipPath()}, or pass --seven-zip <path to 7z.exe>`,
   }
 }
 
@@ -3763,7 +3781,7 @@ export async function preadaptAnchorSet(options = {}) {
       log('download', `ok — size + sha512 verified (${sizeMb})`)
     }
 
-    // 5. Locate 7-Zip (explicit → standard → volatile PATH hit, flagged).
+    // 5. Locate 7-Zip (explicit → standard install → app-managed copy → volatile PATH hit, flagged).
     const sevenZip = locate7zImpl({ explicitPath: sevenZipPath })
     if (!sevenZip.ok) {
       return finish('no-7zip', `${sevenZip.reason} — ${sevenZip.guidance ?? ''}`, 1, { check })
