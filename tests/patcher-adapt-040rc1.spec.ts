@@ -32,26 +32,41 @@ describe('obsolete adaptation rule (ZCTX-040RC1)', () => {
   } as unknown as ZctxPatchFileEntry
 
   it('drops a dead record op whose rule is obsolete — OBSOLETE, not DRIFTED, no op emitted', () => {
-    const adapted = adaptOps('\talive();\n', record, [{ replaces: '\toldCall();\n', kind: 'obsolete' }] as never)
+    const adapted = adaptOps('\talive();\n', record, [{ replaces: '\toldCall();\n', kind: 'obsolete', witness: 'alive();' }] as never)
     expect(adapted.drifted).toBe(false)
     expect(adapted.faces.map((face) => face.kind)).toEqual(['OBSOLETE', 'ALIVE'])
     expect(adapted.ops).toEqual([{ anchor: '\talive();\n', replacement: '\talivePatched();\n' }])
   })
 
+  it('an obsolete rule without its positive witness stays DRIFTED (fail-closed: an unrelated future drift is not silently accepted)', () => {
+    const noWitness = adaptOps('\talive();\n', record, [{ replaces: '\toldCall();\n', kind: 'obsolete' }] as never)
+    expect(noWitness.drifted).toBe(true)
+    expect(noWitness.faces.map((face) => face.kind)).toEqual(['DRIFTED', 'ALIVE'])
+    const wrongWitness = adaptOps('\talive();\n', record, [{ replaces: '\toldCall();\n', kind: 'obsolete', witness: 'redesigned-mark-absent' }] as never)
+    expect(wrongWitness.drifted).toBe(true)
+    expect(wrongWitness.faces.map((face) => face.kind)).toEqual(['DRIFTED', 'ALIVE'])
+  })
+
   it('an obsolete rule never fires while its anchor is alive — the alive op is kept as recorded', () => {
-    const adapted = adaptOps('\toldCall();\n\talive();\n', record, [{ replaces: '\toldCall();\n', kind: 'obsolete' }] as never)
+    const adapted = adaptOps('\toldCall();\n\talive();\n', record, [{ replaces: '\toldCall();\n', kind: 'obsolete', witness: 'alive();' }] as never)
     expect(adapted.faces.map((face) => face.kind)).toEqual(['ALIVE', 'ALIVE'])
     expect(adapted.ops).toHaveLength(2)
   })
 
-  it('the 0.4.0-rc.1 rule table obsoletes the redesigned compaction ops only', () => {
+  it('the 0.4.0-rc.1 rule table obsoletes the redesigned compaction ops only, with witnesses, pinned to the record anchors', () => {
     const basic = HAND_ADAPTED_OPS[BASIC] ?? []
-    expect(basic.filter((rule) => rule.kind === 'obsolete')).toHaveLength(1)
+    const basicObsolete = basic.filter((rule) => rule.kind === 'obsolete')
+    expect(basicObsolete).toHaveLength(1)
+    expect(basicObsolete[0]!.witness).toBe('summaryToolResultLimits')
+    const basicRecord = normalizeEntry(SUPPORTED['0.2.2-rc.3']!).find((file) => file.targetPath === BASIC)!
+    expect(basicObsolete[0]!.replaces).toBe(basicRecord.ops[0]!.anchor)
     const pruner = HAND_ADAPTED_OPS[PRUNER] ?? []
-    expect(pruner.filter((rule) => rule.kind === 'obsolete')).toHaveLength(3)
+    const prunerObsolete = pruner.filter((rule) => rule.kind === 'obsolete')
+    expect(prunerObsolete).toHaveLength(3)
+    for (const rule of prunerObsolete) expect(rule.witness).toBe('pruneContent(blocks, limits)')
     // The obsolete anchors are exactly the record ops that drifted on 0.4.0-rc.1.
     const entry = normalizeEntry(SUPPORTED['0.2.2-rc.3']!).find((file) => file.targetPath === PRUNER)!
-    const obsoleteAnchors = pruner.filter((rule) => rule.kind === 'obsolete').map((rule) => rule.replaces)
+    const obsoleteAnchors = prunerObsolete.map((rule) => rule.replaces)
     expect(obsoleteAnchors).toEqual(entry.ops.slice(0, 3).map((op) => op.anchor))
   })
 })
