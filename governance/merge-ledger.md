@@ -131,3 +131,15 @@
 - **Q2 结论**：billion-context 0.1.219 在 profile 里 `dsh.bundle.patch.yml` 把官方 `compaction-basic auto:false` + `command-compact disabled:true` + standard preset inject biliBasicCompactionPolicy → 与 zcontext preflight auto/enforce 结构性冲突；二选一，或保留 bili 时设 zcontext `preflightMode: observe`（未替用户改）。
 - **Q3**：SenseVoiceSmall 三文件已在盘（model.int8.onnx / tokens.txt / silero_vad.onnx 哈希与 app 钉值一致，语音页显示“本地资源已准备”）；未改任何 Windows 全局代理设置。
 - 遗留（如实）：请求期补丁路径未被真实模型对话验证（需用户花额度，标准会话发一轮）；chat 预设官方只允许 web_search/web_fetch（zctx 工具在 chat 会话不可用属官方设计，静态 guidance/nudge 仍会进）；0.3.0-rc.4 锚集未落地（文件同 rc.5，可 reanchor --accept 按需）；Mimosa 完整审计未运行（钩子报告为部分扫描，不宣称项目安全）；DNS 重绑定已知限制留给仓库所有者决定。
+
+## ZCTX-HARDEN（2026-12-26 · 用户 "billion-context 已经关了…其他事情你研究个推荐就实施" · 推云 main=35ee844 tag zctx-harden-20261226a）
+
+- 用户裁定：billion-context 已关（profile `cordis.patch.yml:401-406` bili-native/bili-compaction-gate `disabled: true`，bundles 已无它）→ 用我们自己的 zcontext；其余按推荐直接实施。
+- **DNS 重绑定限制收紧（ZCTX-030RC5 的未决项闭合）**：`src/ui/auth.ts` 新增 `isLoopbackHost()`——`authorizeRequest`/`authorizeWrite` 的所有无 token 分支要求 `Host` 头是 loopback 名（`127.0.0.1`/`localhost`/`[::1]`）；403 detail 增 `loopback-host=`；测试含 DNS-rebinding 形状（Origin==Host==evil.example 拒绝）与路由级 403。真机 `verify-desktop` 7/7（configWrite 200 ⇒ 0.3.0 壳转发的 Host 确为 `127.0.0.1:<port>`，Node fetch 按目标 URL 自动补）。
+- **7z 易失路径固定**：`managedSevenZipPath()` = `%LOCALAPPDATA%\zctx-patch\bin\7z.exe`（探测序：显式→标准安装位→自管副本→PATH；source `app-managed`, volatile false）；`7z.exe`/`7z.dll`/`License.txt` 从 TRAE 的 7-Zip 26.00 复制到自管目录（sha256 af982eb3… / 2c7da39e…）；`tests/patcher-sevenzip.spec.ts` 4 测试；评审 S1（未找到消息/注释）→ 71f4bfa 修。
+- **0.3.0-rc.4 锚集落地**：`patcher/anchors/0.3.0-rc.4.json`（a3d6c1b7…，files 段与 rc.5 相同），rc.4 `app.asar` 上 `face-on-build` 5/5。
+- **Mimosa 深度扫描已跑**：scanId `scan-2026-12-26T16-55-48.203Z-c8b8d73f9ab7`，seal `sha256:7782735f…`，completeness **partial** / runStatus **inconclusive**（调用图部分不完整）；271 findings（247 在 del/ 第三方官方提取件，24 在 lib/index.js 的静态启发式假设，verdictEffect none）——不宣称项目安全。
+- 质量：独立评审 **100/100 PASS**（599af0f 上 99 + S1；71f4bfa S1 FIXED 后 100），42 文件/847 测试，lint 0，verify-desktop 7/7（harden 部署后 + 轮转 pin 后各一次），contract-check 7/0/0。
+- 部署：profile 备份 `del/20261226-zctx-harden/profile-before-harden`（336 文件）、`del/20261226-zctx-harden-pin/`（pin 轮转前 package.json+lockfile）；pin `#9db599f…` → `#35ee8446ac28967b3efef765a5bf9244cdb4f0f6`；DSH 自带 pnpm install 12.7s；安装件 lib/index.js `1d90b022…` == 合并树、dist/client.cjs `3ed8d3c2…`、patch/anchors 均含（patcher 有 managedSevenZipPath，anchors 含 rc.4）；计划任务手动触发 LastTaskResult 0 且本次 `7z at …Local\zctx-patch\bin\7z.exe (source: app-managed)`；app 正常方式重启（无调试端口）。
+- **意外发现：0.4.0-rc.1**。计划任务 2026-12-26T16:53Z 触发时 feed 已是 0.4.0-rc.1（0.3.0-rc.5 之后 28 份新指南）；preadapt 已自动下载+解包（298.8MB，sha512 校验通过，app 树 0.4.0-rc.1），reanchor 拒收（2/5 target DRIFTED）→ 下一波按 `upgrade/README.md` 流程适配；预适配树在 `%LOCALAPPDATA%\zctx-patch\preadapt\0.4.0-rc.1\`。
+- 遗留：请求期补丁路径仍待用户在标准会话发一轮真实对话验证；0.4.0-rc.1 适配为下一波。

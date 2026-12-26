@@ -1,0 +1,21 @@
+{
+  "task": "ZCTX-HARDEN",
+  "created": "2026-12-26",
+  "trigger": "用户 2026-12-26：'跟 billion-context 冲突我已经关了，肯定用我们自己的啊…其他事情你研究个推荐就实施。'",
+  "goal": "把 ZCTX-030RC5 遗留的 open_for_owner 事项按推荐实施：DNS 重绑定限制收紧、7z 稳定化、0.3.0-rc.4 锚集落地、Mimosa 深度扫描、billion-context 关闭确认；记录 0.4.0-rc.1 新版本发现",
+  "acceptance": [
+    "DNS-rebinding guard：所有无 token 分支要求 loopback Host；真机 verify-desktop 7/7（configWrite 200）",
+    "7z app-managed pin：managedSevenZipPath() 探测优先于 PATH；计划任务日志 source: app-managed",
+    "patcher/anchors/0.3.0-rc.4.json 落地且 face-on-build 5/5",
+    "Mimosa deep scan 已运行并如实记录（partial/inconclusive，不宣称安全）",
+    "独立评审 100/100 PASS；合并 35ee844、tag zctx-harden-20261226a 推云；pin 轮转 + pnpm install；计划任务 exit 0；app 正常重启"
+  ],
+  "result": {
+    "merge_commit": "35ee8446ac28967b3efef765a5bf9244cdb4f0f6",
+    "tag": "zctx-harden-20261226a",
+    "review": "99/100 on 599af0f (S1) -> S1 fixed 71f4bfa -> 100/100",
+    "tests": "42 files / 847 tests",
+    "mimosa": "scan-2026-12-26T16-55-48.203Z-c8b8d73f9ab7 seal sha256:7782735f... partial/inconclusive",
+    "discovery": "0.4.0-rc.1 (28 guides; preadapt refused 2/5 DRIFTED)"
+  }
+}

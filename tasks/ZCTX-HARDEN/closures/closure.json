@@ -1,0 +1,95 @@
+{
+  "task": "ZCTX-HARDEN",
+  "items": [
+    {
+      "id": "IMPL",
+      "source": "user 2026-12-26 follow-up instruction",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "branch feat/ZCTX-HARDEN commit 599af0f + S1 fix 71f4bfa; 42 files / 847 tests; lint 0; verify-desktop 7/7; review 99/100 PASS + S1 FIXED",
+      "owner": "main"
+    },
+    {
+      "id": "DNS-REBINDING-LIMIT",
+      "source": "ZCTX-030RC5 open_for_owner",
+      "type": "security",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "src/ui/auth.ts isLoopbackHost + authorizeRequest/authorizeWrite token-less arms; 403 detail adds loopback-host=; tests/zctx-ui.spec.ts DNS-rebinding it + route-level 403; README/RREADME.zh/CHANGELOG updated; live verify-desktop 7/7 (configWrite 200 => shell Host is loopback)",
+      "owner": "main"
+    },
+    {
+      "id": "REVIEW-S1",
+      "source": "review ZCTX-HARDEN S1",
+      "type": "process",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "71f4bfa: patcher/zctx-patch.mjs:3784 comment + :3602-3603 miss reason/guidance name the app-managed copy; tests/patcher-sevenzip.spec.ts asserts the message; reviewer addendum S1 FIXED",
+      "owner": "main"
+    },
+    {
+      "id": "RC4-ANCHOR-SET",
+      "source": "ZCTX-030RC5 open_for_owner",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "patcher/anchors/0.3.0-rc.4.json sha256 a3d6c1b7...; files segment == rc.5; face-on-build 5/5 on rc.4 app.asar",
+      "owner": "main"
+    },
+    {
+      "id": "SEVENZIP-VOLATILE",
+      "source": "ZCTX-030RC5 residual",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "managedSevenZipPath() %LOCALAPPDATA%/zctx-patch/bin/7z.exe probed before PATH lookup (source app-managed, volatile false); 7z.exe sha256 af982eb3... + 7z.dll 2c7da39e... copied from 7-Zip 26.00; tests/patcher-sevenzip.spec.ts 4/4",
+      "owner": "main"
+    },
+    {
+      "id": "BILLION-CONTEXT",
+      "source": "user 2026-12-26: already turned off, use our own",
+      "type": "process",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "profile cordis.patch.yml:401-406 bili-native / bili-compaction-gate disabled: true; profile.dsh.profile.bundles has no billion-context; each own zcontext preflightMode=auto default; contract-check preset.standard-compaction basic=true tool-result-pruner=true",
+      "owner": "user"
+    },
+    {
+      "id": "MIMOSA-FULL-AUDIT",
+      "source": "ZCTX-030RC5 open_for_owner",
+      "type": "security",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "deep scan scan-2026-12-26T16-55-48.203Z-c8b8d73f9ab7 seal sha256:7782735f...; completeness partial / runStatus inconclusive; 271 findings (247 in del/ third-party extracts, 24 static hypotheses in lib/index.js, verdictEffect none); recorded in evidence/mimosa-scan-summary.txt — NOT a security clearance",
+      "owner": "main"
+    },
+    {
+      "id": "REQUEST-TIME-PATH",
+      "source": "ZCTX-030RC5 open_for_owner",
+      "type": "acceptance",
+      "disposition": "user_approved_deferred",
+      "status": "pending",
+      "phase": "post-merge",
+      "evidence": "not exercised: a real model conversation spends the owner's quota. User: one turn in a STANDARD session; panel stats / guard records>0 as proof.",
+      "owner": "user"
+    },
+    {
+      "id": "NEW-VERSION-0.4.0-rc.1",
+      "source": "scheduled task run 2026-12-26T16:53Z",
+      "type": "feature",
+      "disposition": "user_approved_deferred",
+      "status": "pending",
+      "phase": "post-merge",
+      "evidence": "feed 0.4.0-rc.1 (28 guides since 0.3.0-rc.5); preadapt downloaded/extracted app tree but reanchor refused 2/5 DRIFTED; new wave needed (recommend: run upgrade/README.md flow)",
+      "owner": "user"
+    }
+  ]
+}

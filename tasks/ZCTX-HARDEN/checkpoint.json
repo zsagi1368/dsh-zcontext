@@ -1,0 +1,36 @@
+{
+  "task": "ZCTX-HARDEN",
+  "branch": "feat/ZCTX-HARDEN (merged into main, --no-ff)",
+  "head": "35ee8446ac28967b3efef765a5bf9244cdb4f0f6",
+  "main": "35ee8446ac28967b3efef765a5bf9244cdb4f0f6",
+  "tag": "zctx-harden-20261226a",
+  "pushed": "https://GitHub.com/zsagi1368/dsh-zcontext.git main + tag",
+  "last_step": 19,
+  "next": "done; open: request-time path (user one standard-session turn); 0.4.0-rc.1 next wave",
+  "review": { "score": 100, "verdict": "PASS", "report": "handoffs/review-ZCTX-HARDEN.md", "note": "99 on 599af0f + S1 fixed in 71f4bfa -> 100" },
+  "mimosa": { "scanId": "scan-2026-12-26T16-55-48.203Z-c8b8d73f9ab7", "seal": "sha256:7782735f69128560bc9b81a9ddadbbd07ef60a13912673f83291d48f64735944", "completeness": "partial", "runStatus": "inconclusive", "findings": 271 },
+  "verification": {
+    "lint": "tsc --noEmit exit 0",
+    "test": "42 files / 847 tests",
+    "verify_desktop": "7/7 PASS (harden deploy + after pin rotation) — evidence/harden-verify-desktop.txt, evidence/harden-final-verify.txt",
+    "contract_check": "7 check(s) 0 FAIL 0 WARN",
+    "face_on_build_rc4": "5/5 on 0.3.0-rc.4 app.asar",
+    "scheduled_task": "LastTaskResult 0; log: 7z at ...zctx-patch\\bin\\7z.exe (source: app-managed); preadapt 0.4.0-rc.1 refused 2/5 DRIFTED; already-ok 5/5"
+  },
+  "deployed": {
+    "profile_pin": "github:zsagi1368/dsh-zcontext#35ee8446ac28967b3efef765a5bf9244cdb4f0f6",
+    "profile_backup_pre_pin": "del/20261226-zctx-harden-pin/ (package.json + pnpm-lock.yaml + RESTORE.md + SHA256SUMS)",
+    "installed_hashes": { "lib/index.js": "1d90b022898b0d6d046aa9953029f59f09d618f69847eaef88ec9eca9f3b398f", "dist/client.cjs": "3ed8d3c2a42e828eb45df9fa17b39a5b9458ace535127ba4485e83a672e95993" },
+    "patcher_in_profile": "includes managedSevenZipPath; anchors 0.2.2-rc.5 / 0.3.0-rc.4 / 0.3.0-rc.5"
+  },
+  "app": "restarted normally (pid 38772, no DevTools port, 6 processes)",
+  "backups": {
+    "harden": "del/20261226-zctx-harden/ (9 files + SHA256SUMS + RESTORE.md + profile-before-harden 336 files)",
+    "pin": "del/20261226-zctx-harden-pin/",
+    "prior": "del/20261225-zctx-030rc5-prechange/, del/20261225-zctx-030rc5-rework2/, H:/AiAgent/zctx-backup/20261225-102340/"
+  },
+  "open_items_for_owner": [
+    "request-time patch path: one real model conversation in a STANDARD session (spends quota)",
+    "0.4.0-rc.1: new official release discovered 2026-12-26 (28 guides; preadapt refused 2/5 DRIFTED) — next wave, run upgrade/README flow"
+  ]
+}
