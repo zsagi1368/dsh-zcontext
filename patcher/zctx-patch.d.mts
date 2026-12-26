@@ -701,13 +701,14 @@ export function heuristicTopLevelBindings(text: string): Set<string>
 export const PATCH_TEXT_READS: Record<string, readonly string[]>
 export interface AdaptationRule {
   replaces?: string
-  kind?: 'lastLine'
+  /** 'obsolete': the record op has no counterpart in the new build — dropped with an OBSOLETE face. */
+  kind?: 'lastLine' | 'obsolete'
   region?: string
   ensureImport?: { from: string; name: string }
 }
 export const HAND_ADAPTED_OPS: Record<string, readonly AdaptationRule[]>
 export interface AdaptedFace {
-  kind: 'ALIVE' | 'ADAPTED' | 'ADAPTED-lastLine' | 'ADDED' | 'DRIFTED'
+  kind: 'ALIVE' | 'ADAPTED' | 'ADAPTED-lastLine' | 'ADDED' | 'DRIFTED' | 'OBSOLETE'
   anchor: string
   actual?: number
   was?: string

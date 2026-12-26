@@ -16,13 +16,17 @@
  * they are carried by the event envelope's surfaceOp / sourceEventSeqs.
  *
  * This file is intentionally a global script (no top-level import/export):
- * while `@deepseek-ai/dsh-llm` is absent it is an ambient module
+ * while `@deepseek-ai/dsh-llm/types` is absent it is an ambient module
  * declaration, and once the host package is resolvable the same declaration
- * merges as a module augmentation. The structural twin of this payload lives
+ * merges as a module augmentation. Since DSH 0.4.0 the LLM map entries are
+ * declared on `@deepseek-ai/dsh-llm/types` (upgrade guide
+ * v0.4.0-alpha.3/llm-type-map-declarations — the root module also drags the
+ * Host-only ctx.llm/ctx.attachments declarations into browser code). The
+ * structural twin of this payload lives
  * in src/types.ts (`ZcontextCheckpointSource`) — keep the two in sync.
  */
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'zctx-fold': {
       kind: 'zctx-fold'
