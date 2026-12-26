@@ -265,7 +265,7 @@ v0.2.0 各段共用同一 schema：
 - **统计** — 累计折叠次数、净省 tokens（带 `measured`/`estimated` 口径标注）、回本次数（回本表）、三态样本占比、纯净样本占比（含可信度门判定）、重置台账摘要。
 - **设置** — 九个核心字段 + 四个 face 开关（`observe.enabled`、`patch.guardObserveEvents`、`autofold.enabled`、`preflightMode`）的表单。保存时**只经宿主 `configEditor.edit`** 写 profile overlay（从不直接写文件）；下次加载生效，不热更新已挂载的 face。无 `configEditor` 时表单只读。
 
-**授权** — bridge token 在运行时用 `node:crypto` randomBytes 生成，仅在本进程会话注入页面，永不写盘或日志。读操作接受 token、同源请求或 loopback socket。**写操作**（`POST /zctx-ui/api/config`）要求 token，**或** loopback socket **且**（同源 `Origin`，**或**完全没有 `Origin` 头）。出现的异源 `Origin`——包括字面量 `null`——一律拒绝；带了 token 但不对则直接拒绝（fail-closed）。*为什么接受缺失的 `Origin`（0.3.0，ZCTX-030RC5）：*桌面壳自己校验 webview 的 `Origin`（`dsh-app://app`），并在把请求转发给宿主前剥掉 `origin` 与 `host`（壳 `lib/main.js` 的 `forwardWebRequest`），所以面板的保存请求到达时没有 `Origin`。浏览器对跨源 `POST` 一定带 `Origin`，网页造不出这种形态；造得出的只有本机进程，而它们本就在机器的信任边界之内——并且在 0.3.0 上会更早被拦住：不带壳凭据的请求会被宿主以 `403 forbidden` 回绝，任何插件路由都不会运行（真机实测）。被拒绝的写返回 `403`，`detail` 只含四个布尔值（`token=… origin=… loopback=… same-origin=…`），绝不含任何头的值，也不含 token。无 webServer 的 headless 宿主完全不注册路由。
+**授权** — bridge token 在运行时用 `node:crypto` randomBytes 生成，仅在本进程会话注入页面，永不写盘或日志。读操作接受 token、同源请求或 loopback socket。**写操作**（`POST /zctx-ui/api/config`）要求 token，**或** loopback socket **且**（同源 `Origin`，**或**完全没有 `Origin` 头）。出现的异源 `Origin`——包括字面量 `null`——一律拒绝；带了 token 但不对则直接拒绝（fail-closed）。所有无 token 分支还要求 `Host` 头是 loopback 名（`127.0.0.1`、`localhost`、`[::1]`）：DNS 重绑定页面发的 `Host` 是它自己的域名，同源比较本身会过，这道检查拒绝它（ZCTX-HARDEN）。*为什么接受缺失的 `Origin`（0.3.0，ZCTX-030RC5）：*桌面壳自己校验 webview 的 `Origin`（`dsh-app://app`），并在把请求转发给宿主前剥掉 `origin` 与 `host`（壳 `lib/main.js` 的 `forwardWebRequest`），所以面板的保存请求到达时没有 `Origin`；壳的 Node `fetch` 随后按目标 URL 设 `Host`（`127.0.0.1:<port>`）。浏览器对跨源 `POST` 一定带 `Origin`，网页造不出这种形态；造得出的只有本机进程，而它们本就在机器的信任边界之内——并且在 0.3.0 上会更早被拦住：不带壳凭据的请求会被宿主以 `403 forbidden` 回绝，任何插件路由都不会运行（真机实测）。被拒绝的写返回 `403`，`detail` 只含五个布尔值（`token=… origin=… loopback=… loopback-host=… same-origin=…`），绝不含任何头的值，也不含 token。无 webServer 的 headless 宿主完全不注册路由。
 
 **face 健康灯** — 三重探针（tools 是否注册 / guidance 是否注入 / observe+guard 是否在位），降级或缺席时向 stderr 写可见的 fail-soft 诊断，用于区分「UI 无数据」与「桌面 face 未激活」（不再静默失效）。该探针是机器可读的就绪信号，**不是**面在你机器上端到端可用的证明；真机三重证据仍属人工验收项。
 
@@ -302,7 +302,7 @@ v0.2.0 各段共用同一 schema：
 ## 安全
 
 - **零网络、零遥测。** 本插件不打开任何 socket、不上报任何指标；没有 analytics、没有崩溃上报、没有回连。
-- **面板路由的授权**（`/zctx-ui/api/*`）：读操作接受运行时的 bridge token、同源请求或 loopback socket；唯一的写路由要求 token，或 loopback socket 且 `Origin` 同源或缺失。接受缺失 `Origin` 的分支，是因为 0.3.0 桌面壳在校验之后会剥掉该头，而且 0.3.0 上宿主自己的凭据检查位于每条路由之前（完整推理见[实时 UI 面板](#realtime-ui)的*授权*一段）。**已知限制，非本次引入：**同源分支是把 `Origin` 与 `Host` 头相比较，所以在没有上游检查的宿主上，DNS 重绑定页面可以满足它；它能触及的只有本地覆盖配置与只读快照。本次发布保持原样；是否收紧“缺失 `Origin`”这一分支，是留给仓库所有者的未决事项（ZCTX-030RC5）。
+- **面板路由的授权**（`/zctx-ui/api/*`）：读操作接受运行时的 bridge token、同源请求或 loopback socket；唯一的写路由要求 token，或 loopback socket 且 `Origin` 同源或缺失。接受缺失 `Origin` 的分支，是因为 0.3.0 桌面壳在校验之后会剥掉该头，而且 0.3.0 上宿主自己的凭据检查位于每条路由之前（完整推理见[实时 UI 面板](#realtime-ui)的*授权*一段）。所有无 token 分支都要求 `Host` 头是 loopback 名（`127.0.0.1`、`localhost`、`[::1]`）——DNS 重绑定防护（ZCTX-HARDEN）：重绑定页面发的 `Host` 是它自己的域名，同源比较会过，但这道检查拒绝它。被拒绝的尝试原本能触及的只有本地覆盖配置与只读快照。
 - **会话数据留在本地。** 全部折叠状态都在本地会话日志（harness 自己的存储）里。插件保有零个独立数据文件；内存台账靠扫描该日志重建。
 - **模型伪造防御。** 模型无法「声称」一次没有发生的折叠：每次提交都经服务端验证（保护区、连续性、净缩门、摘要长度窗、原子批次），提交走 harness 自己的会话 append，模型看到的回执是原生 tool result——不是模型渲染的文本。
 - **折叠提交互斥。** 四个工具都不声明 `isConcurrencySafe`；缺省即官方的独占屏障语义，这正是提交路径的互斥前提。

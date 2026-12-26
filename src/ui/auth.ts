@@ -14,6 +14,8 @@
  *   4. otherwise → false.
  * Write routes further require token OR (loopback AND (same-origin OR no origin
  * header) — see `authorizeWrite` for the 0.3.0 desktop channel).
+ * Every token-less arm also requires the Host header to be a loopback name
+ * (`isLoopbackHost`) — the DNS-rebinding guard (ZCTX-HARDEN).
  *
  * Native Node req/res only (no Express helpers): lowercase `req.headers`,
  * first value wins on repeated headers.
@@ -69,6 +71,30 @@ export function isSameOrigin(req: WebReqLike): boolean {
   }
 }
 
+/**
+ * The Host header's hostname is a loopback name (`127.0.0.1`, `localhost`,
+ * `::1`). The DNS-rebinding guard (ZCTX-HARDEN): a page on a name that
+ * resolves to 127.0.0.1 still sends its OWN name as `Host`, and the
+ * same-origin arm compares `Origin` with `Host` — so without this check a
+ * rebinding page satisfies the same-origin arm on any host that lacks the
+ * desktop shell's upstream Origin check. Token-less arms require it.
+ */
+export function isLoopbackHost(req: WebReqLike): boolean {
+  const host = firstHeader(req, 'host')
+  if (host === undefined || host.length === 0) return false
+  let hostname = host
+  if (host.startsWith('[')) {
+    const end = host.indexOf(']')
+    if (end < 0) return false
+    hostname = host.slice(1, end)
+  } else {
+    const colon = host.lastIndexOf(':')
+    hostname = colon < 0 ? host : host.slice(0, colon)
+  }
+  const name = hostname.toLowerCase()
+  return name === '127.0.0.1' || name === 'localhost' || name === '::1'
+}
+
 /** Constant-time-ish token compare; length mismatch → false. */
 function tokenMatches(provided: string, expected: string): boolean {
   const a = Buffer.from(provided)
@@ -93,7 +119,9 @@ export function hasValidToken(req: WebReqLike, expectedToken: string): boolean {
 export function authorizeRequest(req: WebReqLike, expectedToken: string): boolean {
   const header = firstHeader(req, 'x-zctx-token') ?? ''
   if (header.length > 0) return tokenMatches(header, expectedToken)
-  // No token header: origin present → same-origin; absent → loopback.
+  // No token header: the Host must be a loopback name (DNS-rebinding guard),
+  // then origin present → same-origin; absent → loopback socket.
+  if (!isLoopbackHost(req)) return false
   const origin = firstHeader(req, 'origin')
   if (origin !== undefined && origin.length > 0) return isSameOrigin(req)
   return isLoopback(req)
@@ -119,11 +147,18 @@ export function hasOrigin(req: WebReqLike): boolean {
  * origin header and the pre-0.3.0 same-origin rule rejected every save with
  * 403. No browser can produce that shape on a cross-origin POST; a client that
  * can is a local process already inside the machine's trust boundary.
+ *
+ * Both token-less arms also require the Host to be a loopback name
+ * (`isLoopbackHost`, ZCTX-HARDEN): a DNS-rebinding page sends its own name as
+ * Host, so the same-origin comparison passes but the loopback-name check
+ * refuses it. The shell-forwarded request carries `Host: 127.0.0.1:<port>`
+ * (Node fetch sets Host from the target URL after the shell deletes the
+ * incoming one).
  */
 export function authorizeWrite(req: WebReqLike, expectedToken: string): boolean {
   const header = firstHeader(req, 'x-zctx-token') ?? ''
   if (header.length > 0) return tokenMatches(header, expectedToken)
-  if (!isLoopback(req)) return false
+  if (!isLoopback(req) || !isLoopbackHost(req)) return false
   return !hasOrigin(req) || isSameOrigin(req)
 }
 
@@ -131,7 +166,7 @@ export function authorizeWrite(req: WebReqLike, expectedToken: string): boolean 
  * the 403 body carries it so a rule drift is readable straight from the probe. */
 export function describeWriteRefusal(req: WebReqLike): string {
   const tokenPresent = (firstHeader(req, 'x-zctx-token') ?? '').length > 0
-  return `token=${tokenPresent ? 'present' : 'absent'} origin=${hasOrigin(req) ? 'present' : 'absent'} loopback=${isLoopback(req)} same-origin=${isSameOrigin(req)}`
+  return `token=${tokenPresent ? 'present' : 'absent'} origin=${hasOrigin(req) ? 'present' : 'absent'} loopback=${isLoopback(req)} loopback-host=${isLoopbackHost(req)} same-origin=${isSameOrigin(req)}`
 }
 
 /** Native JSON response (aligned with AutoPilot sendJson). */

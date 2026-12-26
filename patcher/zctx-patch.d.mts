@@ -629,15 +629,19 @@ export function tryAcquireAutoLock(lockPath?: string, leaseMs?: number, now?: nu
 /** Default work root: %LOCALAPPDATA%\zctx-patch\preadapt\. */
 export function defaultPreadaptWorkRoot(): string
 
+/** App-managed stable 7-Zip location: %LOCALAPPDATA%\zctx-patch\bin\7z.exe. */
+export function managedSevenZipPath(): string
+
 export function locateSevenZip(args?: {
   explicitPath?: string
   platform?: NodeJS.Platform
+  managedPath?: string
   standardPaths?: readonly string[]
   whereImpl?: (name: string) => string | undefined
 }): {
   ok: boolean
   path?: string
-  source?: 'explicit' | 'standard-install' | 'path-lookup'
+  source?: 'explicit' | 'standard-install' | 'app-managed' | 'path-lookup'
   volatile?: boolean
   reason?: string
   guidance?: string

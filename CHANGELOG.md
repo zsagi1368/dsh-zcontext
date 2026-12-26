@@ -5,6 +5,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com); versioning follow
 
 ## [Unreleased]
 
+### Changed — DNS-rebinding guard, stable 7z pin, rc.4 anchor set (ZCTX-HARDEN, 2026-12-26)
+
+- **Every token-less panel-route arm now requires a loopback `Host` name.**
+  `isLoopbackHost` (`127.0.0.1`, `localhost`, `[::1]`) is part of the read and
+  write authorization rules (`src/ui/auth.ts`): a DNS-rebinding page sends its
+  own name as `Host`, so the same-origin comparison alone would pass on a host
+  without the desktop shell's upstream Origin check — the loopback-name check
+  refuses it (the known limit recorded in ZCTX-030RC5 is closed). The 403
+  `detail` carries one more boolean (`loopback-host=`). The 0.3.0 shell's
+  forwarded request carries `Host: 127.0.0.1:<port>` (its Node `fetch` sets it
+  from the target URL), so the panel save path is unchanged on the real device
+  (re-verified 7/7).
+- **7-Zip lookup prefers an app-managed stable copy.** `managedSevenZipPath()`
+  (`%LOCALAPPDATA%\zctx-patch\bin\7z.exe`) is probed after the standard install
+  dirs and before the PATH lookup; the PATH hit stays flagged volatile. On this
+  machine the only `7z` on PATH is a TRAE-managed copy under %APPDATA%, so
+  7-Zip was pinned into the managed path (7z.exe + 7z.dll).
+- **0.3.0-rc.4 anchor set landed** (`patcher/anchors/0.3.0-rc.4.json`,
+  `reanchor --accept` on the preadapt tree; files identical to rc.5; `face-on-build`
+  5/5 on the rc.4 `app.asar`).
+
 ### Fixed — official desktop 0.3.0 adaptation (ZCTX-030RC5, 2026-12-25)
 
 Verified on the real desktop app `0.3.0-rc.5` (`upgrade/verify-desktop.mjs`: 7/7 in
