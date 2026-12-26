@@ -1,0 +1,263 @@
+{
+  "task": "ZCTX-030RC5",
+  "items": [
+    {
+      "id": "IMPL",
+      "source": "task plan",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "merge 9db599f, tag zctx-030rc5-20261226a; 41 files / 841 tests; lint 0; face-on-build 5/5 x3; verify-desktop 7/7; contract-check 7/0/0; review round3 100/100",
+      "owner": "main"
+    },
+    {
+      "id": "R1-B1",
+      "source": "review round 1",
+      "type": "process",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "README.md:76,265,302 + README.zh.md:76,268,305: write rule as implemented (token OR loopback AND (same-origin OR absent Origin)); 403 not 401; DNS-rebinding known limit documented; review round2/3 replayed",
+      "owner": "main"
+    },
+    {
+      "id": "R1-S1",
+      "source": "review round 1",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "patcher/zctx-patch.mjs:1017 ensureImport: any existing top-level binding satisfies the read, never a duplicate import; tests/patcher-adapt.spec.ts:180-193 + review round3 replay",
+      "owner": "main"
+    },
+    {
+      "id": "R1-S2",
+      "source": "review round 1",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "topLevelBindingsDetailed exact collector (typescript syntax tree) + heuristic fallback; review round2 N1 fixed in round 2 rework; tests/patcher-collector-types.spec.ts type-checks the collector",
+      "owner": "main"
+    },
+    {
+      "id": "R1-S3",
+      "source": "review round 1",
+      "type": "process",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "CHANGELOG.md:31-43, upgrade/README.md:83, patcher/README.md:209-214, tests/patcher-adapt.spec.ts header: 'anchor alive != binding alive' narrative corrected",
+      "owner": "main"
+    },
+    {
+      "id": "R1-S4",
+      "source": "review round 1",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "tests/zctx-ui.spec.ts:608-622 route-level origin-less loopback POST -> 200, edit once",
+      "owner": "main"
+    },
+    {
+      "id": "R1-S5",
+      "source": "review round 1",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "source-bundle sync marker: tsdown.config.ts banner lines 2-3; tests/client-react-shape.spec.ts:142-158; N2 closed the closure part",
+      "owner": "main"
+    },
+    {
+      "id": "R1-S6",
+      "source": "review round 1",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "src/plugin.ts:242-254 zctxToolsInRegistry unrecognized listing shapes -> undefined; tests/ui-face-probe.spec.ts:210-215",
+      "owner": "main"
+    },
+    {
+      "id": "R1-S7",
+      "source": "review round 1",
+      "type": "process",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "evidence pointers in both READMEs, CHANGELOG, upgrade README; chat-tools guide v0.3.0-rc.2/chat-tools; 403 observation; billion-context dsh.bundle.patch.yml rows",
+      "owner": "main"
+    },
+    {
+      "id": "R1-S8",
+      "source": "review round 1",
+      "type": "security",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "replayed round 2 S8 verdict: shell copy sha256 70bd4320...5ab == installed app.asar lib/main.js; forwardWebRequest validates+strips; external curl GET -> 403 Host body; no dedicated security pass needed; documented known limit + owner decision line",
+      "owner": "main"
+    },
+    {
+      "id": "R1-S9",
+      "source": "review round 1",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "upgrade/face-on-build.mjs replayed 3 x 5/5 (0.2.2-rc.3, 0.2.2-rc.5, 0.3.0-rc.5), collector: typescript",
+      "owner": "main"
+    },
+    {
+      "id": "R2-N1",
+      "source": "review round 2",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "patcher/zctx-patch.mjs:795-810 moduleSpecifier guard + type-only skip; tests/patcher-adapt.spec.ts:108-130,161-171; tests/patcher-collector-types.spec.ts (TS2339 control); review round3 replayed",
+      "owner": "main"
+    },
+    {
+      "id": "R2-N2",
+      "source": "review round 2",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "tsdown.config.ts:30-55 closure digest (src/client/index.ts + src/ui/i18n.ts), bundle lines 2-3; tests/client-react-shape.spec.ts:142-158; real i18n-only edit fails (evidence/n2-i18n-only-change-fails-the-suite.txt)",
+      "owner": "main"
+    },
+    {
+      "id": "R2-N3",
+      "source": "review round 2",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "patcher/zctx-patch.mjs:972-994 declaresAtModuleScope (column 0 of line, anchor may carry its own indent); tests/patcher-adapt.spec.ts:173-186; op-scope probe: all declaration-bearing landed ops at column 0",
+      "owner": "main"
+    },
+    {
+      "id": "R2-N4",
+      "source": "review round 2",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "patcher/zctx-patch.mjs:2462-2482 anchor patch step detail + report.bindingCollectors; patcher/zctx-patch.d.mts:194-195; tests/patcher-multifile.spec.ts:276-283",
+      "owner": "main"
+    },
+    {
+      "id": "R2-N5",
+      "source": "review round 2",
+      "type": "process",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "README.md:76 + README.zh.md:76 probe caveat; owner decision line README.md:302 / README.zh.md:305",
+      "owner": "main"
+    },
+    {
+      "id": "ACC-1",
+      "source": "task plan acceptance",
+      "type": "acceptance",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "verify-desktop 7/7 x3 (plugin mode, patched mode, pin-rotated); evidence/rework2-verify-desktop.txt + evidence/final-verify-desktop.txt",
+      "owner": "main"
+    },
+    {
+      "id": "ACC-2",
+      "source": "task plan acceptance",
+      "type": "acceptance",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "patch 5/5 patched-exact + marker, backup H:/AiAgent/zctx-backup/20261225-102340; contract-check patch.anchors PASS",
+      "owner": "main"
+    },
+    {
+      "id": "ACC-3",
+      "source": "task plan acceptance",
+      "type": "acceptance",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "profile pin 0d2604347a0a -> 9db599f, backup del/20261226-zctx-030rc5-pin/ (RESTORE.md + SHA256SUMS); DSH pnpm install 19.1s exit 0; installed lib/index.js sha256 8e45ed7f...5fed == merge tree; dist/client.cjs 3ed8d3c2...5993 == merge tree",
+      "owner": "main"
+    },
+    {
+      "id": "ACC-4",
+      "source": "task plan acceptance",
+      "type": "acceptance",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "ZCTX-Patch-Auto manual run 2026-12-26T16:28:04Z: LastTaskResult 0, log [auto] state=already-ok detail=patched 5/5 + marker present",
+      "owner": "main"
+    },
+    {
+      "id": "ACC-5",
+      "source": "task plan acceptance",
+      "type": "acceptance",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "app restarted normally (no --remote-debugging-port); port 9333 returns 000; 6 processes present",
+      "owner": "main"
+    },
+    {
+      "id": "ACC-6",
+      "source": "task plan acceptance",
+      "type": "acceptance",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "pushed to https://GitHub.com/zsagi1368/dsh-zcontext.git: 621fcbc..9db599f main -> main, tag zctx-030rc5-20261226a",
+      "owner": "main"
+    },
+    {
+      "id": "Q2",
+      "source": "user question 2",
+      "type": "analysis",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "billion-context 0.1.219 dsh.bundle.patch.yml (profile node_modules): compaction-basic auto:false, command-compact disabled:true, standard presets inject biliBasicCompactionPolicy -> structural conflict with dsh-zcontext preflight auto/enforce; user decision needed; option: preflightMode observe",
+      "owner": "user"
+    },
+    {
+      "id": "Q3",
+      "source": "user question 3",
+      "type": "analysis",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "SenseVoiceSmall files already on disk (model.int8.onnx 239233841 sha256 c71f0ce0..., tokens.txt f449eb28..., silero_vad.onnx a35ebf52... == app pinned values); speech page shows '本地资源已准备'; no Windows global proxy settings changed",
+      "owner": "main"
+    },
+    {
+      "id": "Q4",
+      "source": "user question 4",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "upgrade/README.md (6 principles, 8-step flow, 0.3.0 change table with evidence, known limits) + upgrade/{guide-digest,contract-check,verify-desktop,console-capture,face-on-build,asar-read}.mjs",
+      "owner": "main"
+    }
+  ],
+  "open_for_owner": [
+    {"item": "REQUEST-TIME-PATH", "note": "request-time patch path verified only by unit/integration tests + face-on-build; NOT by a real model conversation (spends user quota). User: send one turn in a STANDARD session to confirm."},
+    {"item": "BILLION-CONTEXT", "note": "structural conflict: choose billion-context OR dsh-zcontext; if both stay installed set dsh-zcontext preflightMode=observe (not changed by agent)."},
+    {"item": "DNS-REBINDING-LIMIT", "note": "absent-Origin write arm known limit on hosts without the shell's upstream Origin check: owner decision to accept or tighten."},
+    {"item": "HF-MIRROR", "note": "assets already on disk; no global proxy change made; the app's hf-mirror option being ignored by its own downloader is an upstream app behavior, not a config error on this machine."},
+    {"item": "MIMOSA-FULL-AUDIT", "note": "full Mimosa security scan not run this wave (hook reports partial scan); project security not claimed."},
+    {"item": "RC4-ANCHOR-SET", "note": "0.3.0-rc.4 anchor set not landed (files identical to rc.5); land with reanchor --accept if needed."}
+  ]
+}

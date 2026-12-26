@@ -1,0 +1,29 @@
+{
+  "task": "ZCTX-030RC5",
+  "created": "2026-12-25",
+  "trigger": "用户（2026-12-25）：官方 DeepSeek Harness 桌面版 0.3.0-rc.5 上 zcontext 还有效吗、失效就升级；与 billion-context 同用是否冲突；SenseVoiceSmall 选 hf-mirror 却仍走 proxy；建立官方升级适配的框架与方法（最少 token、最快速度）",
+  "goal": "①dsh-zcontext（纯插件 + 补丁两形态）在官方桌面版 0.3.0-rc.5 上恢复完整可用（面板、设置保存、四工具注册、补丁 5/5 patched-exact）；②给出与 billion-context 共存的冲突结论；③解释 hf-mirror 代理问题；④落地 upgrade/ 升级 runbook 与工具并固化进仓库",
+  "acceptance": [
+    "0.3.0-rc.5 上 client 入口/面板/四工具注册/设置保存/宿主路由 真机 7/7（插件态与补丁态）",
+    "patch set zctx-v0.3-base-1 在 0.3.0-rc.5 上 5/5 patched-exact + marker，备份在 H:/AiAgent/zctx-backup/20261225-102340",
+    "patch text face（dependency-missing / name-collision）+ 手工适配规则；face-on-build 在 0.2.2-rc.3 / 0.2.2-rc.5 / 0.3.0-rc.5 各 5/5",
+    "upgrade/ 六工具 + README 八步 runbook；contract-check 7 项 0 FAIL",
+    "独立评审打回两轮后第 3 轮 100/100 PASS（评审人 ≠ 作者，逐项重放）",
+    "合并 main --no-ff → tag zctx-030rc5-20261226a → 推云；profile pin 轮转到 9db599f 并 pnpm install；计划任务 ZCTX-Patch-Auto 手动触发 LastTaskResult 0；app 正常方式重启（无调试端口）",
+    "文档同批更新：README.md / README.zh.md / CHANGELOG.md / patcher/README.md / upgrade/README.md / 两份 RESTORE 备份"
+  ],
+  "options_considered": [
+    "A(选中) 主线直改单 worktree + 脚本读码（guide-digest / contract-check / verify-desktop / face-on-build / console-capture）+ 只读独立评审增量——首波两个 researcher 各 ~6.3M tokens 未交付，本波交付",
+    "B(淘汰) 读整包研究子代理——token 花在整包阅读而非证据，首波已证失败",
+    "C(淘汰) 手写 AST 解析——用 TypeScript 语法树精确收集器（类型检查测试护航）取代"
+  ],
+  "risks": "0.3.0 shell 剥掉 Origin 后的 loopback 写授权放宽（已由壳 forwardWebRequest 单入口 + 宿主 403 凭据检查约束，DNS 重绑定已知限制已文档化留 owner 决策）",
+  "budget": "单波：实现 + 测试 + 3 轮评审 + 真机 + 部署 + 收口",
+  "result": {
+    "merge_commit": "9db599f086452620c16e50443469daf0be810d9e",
+    "tag": "zctx-030rc5-20261226a",
+    "review": "round1 88 → round2 91 → round3 100/100 PASS",
+    "tests": "41 files / 841 tests",
+    "evidence_dir": "I:/Dev/ZCode/workbuddy/tasks/ZCTX-030RC5/evidence/"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "task": "ZCTX-030RC5",
+  "branch": "feat/ZCTX-030RC5 (merged into main, --no-ff)",
+  "worktree": "G:/000Github/zDSH/zDSH-plugins/dsh-zcontext/worktrees/ZCTX-030RC5 (removed after merge)",
+  "head": "9db599f086452620c16e50443469daf0be810d9e",
+  "main": "9db599f086452620c16e50443469daf0be810d9e",
+  "tag": "zctx-030rc5-20261226a",
+  "pushed": "https://GitHub.com/zsagi1368/dsh-zcontext.git main + tag",
+  "last_step": 19,
+  "next": "closeout done; owner decisions listed in open_items_for_owner",
+  "review": {
+    "round1": { "sha": "eb3d45b", "score": 88, "report_lines": "1-283" },
+    "round2": { "sha": "2c801c4", "score": 91, "report_lines": "287-399", "blockers": ["N1"], "suggestions": ["N2", "N3", "N4", "N5"] },
+    "round3": { "sha": "c7d1534", "score": 100, "verdict": "PASS", "report": "handoffs/review-ZCTX-030RC5-round3.md" }
+  },
+  "verification": {
+    "lint": "tsc --noEmit exit 0",
+    "test": "41 files / 841 tests passed (review3 replayed; evidence/rework2-test-final.log)",
+    "build": "tsdown + client banner handshake all PASS",
+    "face_on_build": "5/5 on 0.2.2-rc.3, 0.2.2-rc.5, 0.3.0-rc.5 (evidence/rework2-face-on-build.txt)",
+    "verify_desktop": "7/7 PASS on the live app: rework2, then after pin rotation (evidence/final-verify-desktop.txt)",
+    "contract_check": "7 checks, 0 FAIL, 0 WARN (evidence/final-contract-and-task.txt)",
+    "scheduled_task": "ZCTX-Patch-Auto manual run 2026-12-26T16:28:04Z: LastTaskResult 0, already-ok patched 5/5 + marker present"
+  },
+  "deployed": {
+    "profile": "C:/Users/ZS/.dsh/profiles/desktop (pin github:zsagi1368/dsh-zcontext#9db599f086452620c16e50443469daf0be810d9e; pnpm install 19.1s exit 0)",
+    "lib_index_js_sha256": "8e45ed7f21eb801806a856fd8cade534a8dd60c235ce9ceed3e6656ce3654fed",
+    "dist_client_cjs_sha256": "3ed8d3c2a42e828eb45df9fa17b39a5b9458ace535127ba4485e83a672e95993",
+    "profile_backup_pre_pin": "del/20261226-zctx-030rc5-pin/ (package.json + pnpm-lock.yaml + RESTORE.md + SHA256SUMS)"
+  },
+  "app": "restarted normally (no --remote-debugging-port); port 9333 closed; 6 processes present",
+  "backups": {
+    "prechange": "del/20261225-zctx-030rc5-prechange/",
+    "rework2": "del/20261225-zctx-030rc5-rework2/ (incl. profile-before-rework2)",
+    "asar_patch": "H:/AiAgent/zctx-backup/20261225-102340/"
+  },
+  "open_items_for_owner": [
+    "request-time patch path: needs one real model conversation in a STANDARD session (spends quota)",
+    "billion-context vs dsh-zcontext: structural conflict — choose one, or preflightMode=observe while both are installed",
+    "DNS-rebinding known limit of the absent-Origin write arm: accept or tighten",
+    "hf-mirror: files already on disk; no global proxy changed",
+    "Mimosa full audit not run",
+    "rc.4 anchor set not landed (files identical to rc.5)"
+  ]
+}

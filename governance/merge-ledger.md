@@ -120,3 +120,14 @@
 - 质量：747→752 测试绿（+5 storage）；B3 评审五轮（W1 期 76→91→78→92→98 见 SIDEBAR 段；POLISH 波内 tsc/握手持续绿）；R1 段 8e2d0b7e… 全程 INTACT；Mimosa 对 node:sqlite 误报（命令注入）→tasks staging 绕行（文件头留痕）；A68 复发一次（过渡 checkpoint 落 workbuddy）已留痕。
 - 真机验收：ledger.db+WAL 在盘、UI 200（端口随启动）、face active 四信号、页面复制按钮在位（grep=1）、面板复制按钮在位。
 - W4 遗留（如实）：全量文案字典化迁移、视觉精修迭代、SQLite 统计 API 接入完整页统计视图、inspector 因果判定待用户确认。
+
+## ZCTX-030RC5（2026-12-25~26 · 官方桌面版 0.3.0-rc.5 适配 + 升级方法框架 · 推云 main=9db599f tag zctx-030rc5-20261226a）
+
+- 用户四问：①0.3.0-rc.5 上 zcontext 还有效吗/失效就升级；②与 billion-context 同用是否冲突；③SenseVoiceSmall 选 hf-mirror 仍走 proxy；④官方升级适配框架与方法（少 token 快速）。
+- **0.3.0 实证（真机）**：加载器调 client 顶层 `apply(ctx, { providers })`，第二参数带**不可枚举**句柄 `React`（{get,getSnapshot,subscribe}）与 `fetchText`（非函数）→ 旧代码把句柄当测试适配器/React → 槽位崩溃（SlotErrorBoundary 首崩一次后静默，DOM 留 data-slot-error="main"）；`require('react')` 仍是可用命名空间（React 19.3）。壳 `forwardWebRequest` 校验 Origin=dsh-app://app 后**删掉 host/origin/cookie** 再转发；无桌面凭据的外部请求被 Host 403（{"error":{"type":"forbidden"}}，不是 401）。补丁集两个尾部 `export {…};` 锚漂移；且重锚后 agent-loop 已不 import `SessionLogOffset`（被内联 GuardObserver 读）——锚活 ≠ 语义没断。
+- **修复**：`src/client/index.ts` apply/applyWith 拆分、resolveReact 只认命名空间；`src/ui/auth.ts` authorizeWrite = token 或（loopback 且（同源 或 无 Origin 头）），异源/null Origin 仍拒，403 带布尔 detail；`patcher/zctx-patch.mjs` 手工适配规则（lastLine 重锚 export 行 / ensureImport 不重复声明）+ 补丁文本面门 `patchTextFace`（dependency-missing / name-collision，BY HAND）+ 精确绑定收集器（TS 语法树，类型检查测试护航）+ 列 0 才计模块声明；`patcher/anchors/0.3.0-rc.5.json` 落地；`upgrade/` 六工具 + 八步 runbook（guide-digest / contract-check / verify-desktop / console-capture / face-on-build / asar-read）。
+- 质量：独立评审 3 轮 88→91→**100/100**（round1 B1+S1–S9；round2 N1–N5；round2 阻断 N1=精确收集器用不存在的 `moduleSource` 属性判断 `export … from` → 走 `moduleSpecifier` 并加类型检查测试）；841 测试 / 41 文件；lint 0；`face-on-build` 0.2.2-rc.3 / rc.5 / 0.3.0-rc.5 各 5/5；真机 `verify-desktop` 7/7（插件态 + 补丁态 + 轮转 pin 后各一次）；`contract-check` 7 项 0 FAIL；scheduled task `ZCTX-Patch-Auto` 手动触发 LastTaskResult 0（`auto state=already-ok patched 5/5 + marker present`）。
+- 部署：补丁备份 `H:/AiAgent/zctx-backup/20261225-102340`（5/5 patched-exact + marker）；profile pin `#0d2604347a0a` → `#9db599f086452620c16e50443469daf0be810d9e`（备份 `del/20261226-zctx-030rc5-pin/`），DSH 自带 pnpm install 19.1s 成功；安装件 lib/dist 哈希 = 合并树；app 已以**正常方式**重启（不带 9333 调试端口）。
+- **Q2 结论**：billion-context 0.1.219 在 profile 里 `dsh.bundle.patch.yml` 把官方 `compaction-basic auto:false` + `command-compact disabled:true` + standard preset inject biliBasicCompactionPolicy → 与 zcontext preflight auto/enforce 结构性冲突；二选一，或保留 bili 时设 zcontext `preflightMode: observe`（未替用户改）。
+- **Q3**：SenseVoiceSmall 三文件已在盘（model.int8.onnx / tokens.txt / silero_vad.onnx 哈希与 app 钉值一致，语音页显示“本地资源已准备”）；未改任何 Windows 全局代理设置。
+- 遗留（如实）：请求期补丁路径未被真实模型对话验证（需用户花额度，标准会话发一轮）；chat 预设官方只允许 web_search/web_fetch（zctx 工具在 chat 会话不可用属官方设计，静态 guidance/nudge 仍会进）；0.3.0-rc.4 锚集未落地（文件同 rc.5，可 reanchor --accept 按需）；Mimosa 完整审计未运行（钩子报告为部分扫描，不宣称项目安全）；DNS 重绑定已知限制留给仓库所有者决定。
