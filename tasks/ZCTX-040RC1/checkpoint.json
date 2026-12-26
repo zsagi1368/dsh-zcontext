@@ -5,8 +5,8 @@
   "main": "aa76dcc3fa0b3211bf64103d17db888ed901d4d6",
   "tag": "zctx-040rc1-20261226a",
   "pushed": "https://GitHub.com/zsagi1368/dsh-zcontext.git main + tag",
-  "last_step": 15,
-  "review": { "independent": "4th attempt running (3 provider failures); proxy scorecard review-ZCTX-040RC1-mainline-proxy.md = 98/100" },
+  "last_step": 21,
+  "review": { "independent_round1": "97/100, 4 suggestions", "rework": "dc3840e (witness fail-closed, lists, pin)", "independent_round2": "100/100 PASS (S1-S4 FIXED, 0 new findings)", "proxy": "98/100 (overridden)" },
   "verification": {
     "lint": "tsc --noEmit exit 0",
     "test": "43 files / 851 tests",

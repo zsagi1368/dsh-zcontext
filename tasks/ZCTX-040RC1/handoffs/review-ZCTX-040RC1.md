@@ -83,3 +83,65 @@ Hard-fail check: no fabricated evidence, no security violation, 正确性 24 ≥
 - −1 正确性: `kind: 'obsolete'` has no positive witness or version scope; a dead anchor on any future build is dropped as ADAPTED and auto-accepted (finding 2).
 - −1 一致性: `README.md:80` / `README.zh.md:80` claim the plugin is verified on 0.4.0-rc.1 before step 8's real-device verification (finding 1); `patcher/README.md:82` anchor-set list missing `0.3.0-rc.4` and `0.4.0-rc.1` (finding 3).
 - −1 可维护性 (same finding 2 counted once, plus finding 4): `tests/patcher-adapt-040rc1.spec.ts:47-56` does not pin the compaction-basic obsolete rule's `replaces` to the record anchor (finding 4).
+
+## Addendum — rework re-check (dc3840e)
+
+Reviewer: independent reviewer subagent (not the author). Date: 2026-12-26.
+Scope: rework delta `2b599f2..dc3840e`, pinned head `dc3840e2038e2696861af0bc8e0d1e8f6a87f006` in `G:\000Github\zDSH\zDSH-plugins\dsh-zcontext\worktrees\ZCTX-040RC1`; plus the main-tree doc edits at `a5747d6` that the S1 claim points at.
+
+### 1. Pin / delta / clean tree
+
+- `git rev-parse HEAD` = `dc3840e2038e2696861af0bc8e0d1e8f6a87f006`, branch `feat/ZCTX-040RC1`; `git status --short` empty at start and after lint, spec, full vitest, 5× face-on-build and the adaptOps probe.
+- `git diff --stat 2b599f2..dc3840e` = 4 files, +50/−18 (matches the brief): `patcher/README.md`, `patcher/zctx-patch.d.mts`, `patcher/zctx-patch.mjs`, `tests/patcher-adapt-040rc1.spec.ts`.
+- Main merger `2c308ce8a07747c203a92ec7187876d3609f352f`: parents `a5747d6` + `dc3840e`; `git diff --numstat dc3840e 2c308ce` shows the merge carries only the main-side doc/ledger edits (CHANGELOG 5/0, README.md 1/1, README.zh.md 1/1, governance/tasks files) — the branch delta itself is byte-identical to `dc3840e`.
+
+### 2. S1–S4 verdicts
+
+| # | Verdict | Replay behind it |
+|---|---|---|
+| S1 | FIXED | `git -C main show a5747d6 --stat` — README.md, README.zh.md, CHANGELOG.md among its 12 files; main HEAD `2c308ce` tree: `README.md:76` and `README.zh.md:76` now name `0.4.0-rc.1` (and `0.3.0-rc.5`) as machine-verified `7/7 on the real app`; `CHANGELOG.md:26` carries the "Verified on the real desktop app 0.4.0-rc.1" bullet; evidence `I:\Dev\ZCode\workbuddy\tasks\ZCTX-040RC1\evidence\040rc1-verify-desktop.txt` records `verify-desktop: 7/7 PASS` / `exit 0` and `contract-check: 7 check(s) — 0 FAIL, 0 WARN` / `exit 0` (shell 0.4.0-rc.1); backup `H:\AiAgent\zctx-backup\20261226-102602` exists. Caveat recorded, not a finding: the branch head `dc3840e` alone still carries the pre-fix wording at `README.md:76` (only `0.3.0-rc.5`) / `:80`; the merged tree `2c308ce` carries the corrected text, which is what ships. |
+| S2 | FIXED | `patcher/zctx-patch.mjs:1049,1056-1058` obsolete rules carry `witness` (`summaryToolResultLimits`; `pruneContent(blocks, limits)` ×3); `zctx-patch.mjs:1106-1109` dead anchor + missing/empty/absent witness → `DRIFTED` (fail-closed; `countOccurrences` at `:1556` returns 0 for an empty needle), witness present → `OBSOLETE`; `zctx-patch.d.mts:704-708` documents and adds `witness?: string`; `patcher/README.md:220-224` documents the rule. Replays: spec 5/5; adaptOps probe on `del/20261226-040rc1-extract/` — basic faces `["OBSOLETE","ALIVE"]` (witness count 25) ops JSON-equal to anchor set (1 op); pruner faces `["OBSOLETE","OBSOLETE","OBSOLETE","ALIVE"×5]` (witness count 1) ops JSON-equal to anchor set (5 ops); negative probes: rule with `witness: undefined` and with `witness: "not-present-xyz"` → `drifted=true`, faces `["DRIFTED","ALIVE"]`. |
+| S3 | FIXED | `patcher/README.md:82` version-gate list = `0.2.2-rc.5`、`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-rc.1` = `ls patcher/anchors/` (4 files); `patcher/README.md:256-257` face-on-build list now includes `0.3.0-rc.4` (0.2.2-rc.3, 0.2.2-rc.5, 0.3.0-rc.4, 0.3.0-rc.5, 0.4.0-rc.1 — all five replayed 5/5 / 0 FAIL); obsolete bullet documents the witness rule (`:220-224`). |
+| S4 | FIXED | `tests/patcher-adapt-040rc1.spec.ts:56-71`: asserts `basicObsolete[0].witness === 'summaryToolResultLimits'`, `basicObsolete[0].replaces === basicRecord.ops[0].anchor` (record op 0), pruner witnesses all `'pruneContent(blocks, limits)'`, pruner anchors = record ops 0–2; new fail-closed test at `:41-48` (no-witness and wrong-witness → `DRIFTED`, `drifted=true`). Spec replay 5/5 passed, exit 0. |
+
+### 3. New findings
+
+none (`[blocker]`: 0, `[suggestion]`: 0). No failing replay in this round.
+
+### 4. Replays run (all from the worktree, read-only)
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `git rev-parse HEAD && git status --short && git branch --show-current` | `dc3840e…`, empty, `feat/ZCTX-040RC1` — exit 0 |
+| 2 | `git diff 2b599f2..dc3840e` (+ `--stat`) | 4 files, +50/−18 — exit 0 |
+| 3 | `pnpm lint` (`tsc --noEmit`) | exit 0, no diagnostics (Corepack packageManager notice only; tree stayed clean) |
+| 4 | `pnpm exec vitest run tests/patcher-adapt-040rc1.spec.ts` | exit 0 — 1 file / **5 tests passed** |
+| 5 | `pnpm exec vitest run` | exit 0 — **43 files / 852 tests passed** |
+| 6 | `node upgrade/face-on-build.mjs --asar H:/AiAgent/zctx-backup/20261118-110448/app.asar` | exit 0 — 0.2.2-rc.3, in-code, 5 targets 0 FAIL |
+| 7 | `node upgrade/face-on-build.mjs --asar H:/AiAgent/zctx-backup/20261118-211137/app.asar` | exit 0 — 0.2.2-rc.5, anchor set data, 5 targets 0 FAIL |
+| 8 | `node upgrade/face-on-build.mjs --asar H:/AiAgent/zctx-backup/20261225-102340/app.asar` | exit 0 — 0.3.0-rc.5, anchor set data, 5 targets 0 FAIL |
+| 9 | `node upgrade/face-on-build.mjs --asar "C:/Users/ZS/AppData/Local/zctx-patch/preadapt/0.3.0-rc.4/app/resources/app.asar"` | exit 0 — 0.3.0-rc.4, anchor set data, 5 targets 0 FAIL |
+| 10 | `node upgrade/face-on-build.mjs --asar "C:/Users/ZS/AppData/Local/zctx-patch/preadapt/0.4.0-rc.1/app/resources/app.asar"` | exit 0 — 0.4.0-rc.1, anchor set data, 5 targets 0 FAIL (pristines `d4138071d53f`, `cdaa75fcde86`, `4fd9e351238c`, `00b58e6a3613`, `6123fc8414aa`) |
+| 11 | `node --input-type=module -e` adaptOps probe on `del/20261226-040rc1-extract/` | exit 0 — see S2 above (OBSOLETE only with witness; ops JSON-equal to `patcher/anchors/0.4.0-rc.1.json`; negative cases `DRIFTED`) |
+| 12 | `git -C main show a5747d6 --stat`, `git diff --numstat dc3840e 2c308ce`, main-tree `README.md:76` / `README.zh.md:76` / `CHANGELOG.md:26`, evidence file read | see S1 above |
+
+### 5. Updated scorecard
+
+| Dimension | Score | Evidence |
+|---|---:|---|
+| 正确性 | 25 / 25 | Replays #3–#11 all pass; witness guard fail-closed at `zctx-patch.mjs:1106-1109`, `countOccurrences` `:1556`; probe: OBSOLETE only with witness, ops JSON-equal to anchor set on both rc.1 targets, negative witnesses → DRIFTED; rule-table anchors match record ops 0 / 0–2 (`tests/patcher-adapt-040rc1.spec.ts:56-71`). Round-1 fail-open defect gone. |
+| 完整性 | 20 / 20 | All four round-1 findings addressed: S1 main docs + evidence (`a5747d6`), S2 witness + tests (`zctx-patch.mjs:1049,1056-1058,1106-1109`; d.mts `:704-708`; README `:220-224`), S3 lists (`patcher/README.md:82,257`), S4 pin (`spec:56-71`); plus the new fail-closed test (`spec:41-48`). |
+| 一致性 | 20 / 20 | Main tree `2c308ce`: `README.md:76`, `README.zh.md:76`, `CHANGELOG.md:26` agree with `evidence/040rc1-verify-desktop.txt` (7/7 + 7/0/0) and progress step 12; `patcher/README.md:82` list = `patcher/anchors/` (4 files); code ↔ d.mts ↔ patcher README ↔ tests agree on `witness`. |
+| 可验证性 | 15 / 15 | Every replay ran in this session with exit code and captured output; spec 5/5, full suite 43 files / 852 tests; 5 builds × 5/5; probe reproducible from `del/20261226-040rc1-extract/` + `patcher/anchors/0.4.0-rc.1.json`; evidence file verified to contain `verify-desktop: 7/7 PASS` and `contract-check: 7 check(s) — 0 FAIL, 0 WARN`. |
+| 安全回滚 | 10 / 10 | Delta confined to patcher text, a `.d.mts`, patcher README and tests; no credential surface, no `del/`/profile/app writes, worktree clean at start and after every replay; anchor-set hash gate and validators unchanged; the change itself tightens fail-open → fail-closed. |
+| 可维护性 | 10 / 10 | Witness semantics documented in `zctx-patch.mjs:1024-1030,1045-1047`, `patcher/README.md:220-224`, `zctx-patch.d.mts:704-708`; commit message states the rationale; tests read as the spec for the rule table. |
+
+**Total: 25 + 20 + 20 + 15 + 10 + 10 = 100 / 100 — PASS.**
+Hard-fail check: no fabricated evidence; no security violation; 正确性 25 ≥ 23; 安全回滚 10 ≥ 9; no failing test; no P0/P1; no OPEN leftover declared in this addendum.
+
+### 6. Could not verify
+
+- `pnpm test` verbatim (with `tsdown`): skipped per brief to keep the read-only worktree clean; lint replayed via `pnpm lint` (`tsc --noEmit`) and tests via `pnpm exec vitest run` (same 43/852).
+- Real desktop app / `verify-desktop` re-execution on 0.4.0-rc.1: app not started per brief; relied on `evidence/040rc1-verify-desktop.txt` (7/7 PASS, contract-check 7/0/0) — read, not re-run; plausibility cross-checked against progress steps 11–13 and main commit `a5747d6`.
+- `reanchor --accept` re-execution: would write preadapt/anchor files; not re-run. Anchor-set equality checked statically by the adaptOps probe (ops JSON-equal) and by the `face-on-build` loader on rc.1 (replay #10).
+- Branch head `dc3840e` alone vs merged main `2c308ce`: S1's README wording differs by design (doc fix lives in `a5747d6`, a main-side ancestor of the merge); the shipped merged tree was checked, the branch head alone was not asked to carry it.

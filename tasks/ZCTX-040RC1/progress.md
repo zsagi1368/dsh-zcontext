@@ -19,4 +19,9 @@ Trigger: user 2026-12-26 — "已在DSH桌面版中发送一轮会话。升级�
 | 12 | 12-26 18:26Z | done | app started with DevTools port → `verify-desktop` **7/7 PASS** (patchFace present/version 0.4.0-rc.1); `contract-check` 7 checks 0 FAIL 0 WARN (`evidence/040rc1-verify-desktop.txt`); app closed |
 | 13 | 12-26 18:27Z | done | scheduled task result 0 (`feed=0.4.0-rc.1 installed=0.4.0-rc.1`, `already-ok patched 5/5`) |
 | 14 | 12-26 18:28Z | done | app restarted normally (pid 51536, no debug port, 6 processes) |
-| 15 | 12-26 18:3x | in progress | closeout: README/CHANGELOG verified-on-0.4.0-rc.1 lines, merge-ledger, task docs/closure, ZCTX-030RC5 open items resolved, lessons/RSI/memory, worktree cleanup; independent review 4th attempt writing report |
+| 15 | 12-26 18:3x | done | closeout docs committed on main (a5747d6: README 76 / CHANGELOG verified bullet / merge-ledger / closure / ZCTX-030RC5 open items resolved) |
+| 16 | 12-26 18:36Z | done | independent review (4th dispatch) completed: **97/100** — 0 blockers, 4 suggestions (S1 README "verified" ahead of device verify; S2 obsolete no witness; S3 patcher README stale list; S4 basic rule not pinned) → rework |
+| 17 | 12-26 18:44Z | done | rework `dc3840e`: obsolete rules carry `witness` (fail-closed; no witness → DRIFTED), patcher/README lists + witness doc, basic anchor pinned in test; 43 files / 852 tests; lint 0 |
+| 18 | 12-26 18:45Z | done | merge `--no-ff` → `2c308ce8a07747c203a92ec7187876d3609f352f`; tag `zctx-040rc1-20261226b`; pushed |
+| 19 | 12-26 18:46Z | done | pin `#aa76dcc…` → `#2c308ce8a077…` (backup `del/20261226-zctx-040rc1b-pin/`); pnpm install 4s; witness rules installed; app started w/ DevTools → verify-desktop **7/7 PASS** → closed → restarted normally (pid 536) |
+| 20 | 12-26 18:4xZ | in progress | re-review round 2 (fresh reviewer, brief `handoffs/review-round2-brief.md`); lessons Z58–Z62 + RSI + memory done; repo task-doc refresh + worktree cleanup pending |
