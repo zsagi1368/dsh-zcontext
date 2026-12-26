@@ -79,7 +79,7 @@ node patcher/zctx-patch.mjs preadapt      [--app-dir <dir>] [--yes] [--accept] [
    → 拒收（打过补丁的 asar 必被运行时拒载）；`'r'`（removed=不强制）警告放行；
    无 exe 的非标布局（fixture/测试装置）诚实 skip。
 3. **版本门**：asar 根 package.json ∈ 支持集（在码 `0.2.2-rc.3`，或数据锚集
-   `patcher/anchors/<version>.json`——现有 `0.2.2-rc.5`、`0.3.0-rc.5`），否则拒收。
+   `patcher/anchors/<version>.json`——现有 `0.2.2-rc.5`、`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-rc.1`），否则拒收。
 4. **逐文件面核**：五文件逐一判定 pristine / patched-exact（按 op 清单重建逐字节复算）/
    drifted——**全部 pristine 才继续；任一 drifted 拒收整个集合且不动盘**；混合面
    （部分 pristine + 部分 patched-exact）响亮拒收并附逐文件面。
@@ -218,8 +218,10 @@ ReferenceError）。也就是说，末行一旦重新落位，**仅看锚串存�
    - `kind: 'lastLine'`：锚定"文件最后一行是唯一的 `export { … };`"这类结构性位置
      ——行内容变了也能重新落位（按新行文本重建锚与替换）；
    - `kind: 'obsolete'`：该 record op 在新构建里**没有对应物**（官方把这段代码重写了），
-     按 OBSOLETE 丢弃、绝不猜锚；只在锚已死时触发（锚还活着就照旧走 ALIVE）。首个用例 =
-     0.4.0-rc.1 的 compaction-basic / pruner 重写（见下）。
+     按 OBSOLETE 丢弃、绝不猜锚；只在锚已死**且 `witness`（重写后代码的特征串）在新文本里
+     存在**时触发，否则保持 DRIFTED（fail-closed：未来无关漂移不会被悄悄接受）。首个用例 =
+     0.4.0-rc.1 的 compaction-basic（witness `summaryToolResultLimits`）/ pruner
+     （witness `pruneContent(blocks, limits)`）重写（见下）。
    - `ensureImport { from, name }`：模块作用域没有该绑定时，在既有 `import { … } from
      "<from>"` 行里补上该名；**已有任何同名顶层绑定（导入或声明）即视为满足、不追加**
      （追加就是重复声明）；该模块不再被导入 = 响亮 DRIFTED。
@@ -252,7 +254,7 @@ ReferenceError）。也就是说，末行一旦重新落位，**仅看锚串存�
      这可以接受，因为补丁落盘的字节被前一步 `anchor hash gate` 钉死——必须逐文件等于锚集
      记录的原始哈希，也就是 `reanchor` 在能解析到编译器的环境里用精确收集器验证过的那批字节。
    - 在真实构建上验证：`node upgrade/face-on-build.mjs --asar <app.asar>`（0.2.2-rc.3、
-     0.2.2-rc.5、0.3.0-rc.5、0.4.0-rc.1 均已 5/5 通过）。
+     0.2.2-rc.5、0.3.0-rc.4、0.3.0-rc.5、0.4.0-rc.1 均已 5/5 通过）。
 
 已落地的数据锚集：`patcher/anchors/0.2.2-rc.5.json`、`patcher/anchors/0.3.0-rc.4.json`、
 `patcher/anchors/0.3.0-rc.5.json`、`patcher/anchors/0.4.0-rc.1.json`（rc.4 与 rc.5 的五个目标

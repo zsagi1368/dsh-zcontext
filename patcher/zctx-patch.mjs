@@ -1021,10 +1021,13 @@ export function patchTextFace(pristine, patched, entry) {
  * always (additive; a no-op when the build already satisfies them).
  *   { replaces, kind: 'lastLine', region }  the trailing `export { … };` line
  *                                            carries `region` before it
- *   { replaces, kind: 'obsolete' }           the record op has no counterpart
+ *   { replaces, kind: 'obsolete', witness } the record op has no counterpart
  *                                            in the new build (the official
  *                                            code was redesigned): dropped,
- *                                            face OBSOLETE — never guessed
+ *                                            face OBSOLETE — only when the
+ *                                            `witness` string (the redesigned
+ *                                            code's mark) is present in this
+ *                                            build; otherwise DRIFTED
  *   { ensureImport: { from, name } }         the inlined text reads `name`
  */
 export const HAND_ADAPTED_OPS = {
@@ -1039,17 +1042,20 @@ export const HAND_ADAPTED_OPS = {
   // carries summaryToolResultLimits and shortens tool results through
   // pruneContent(content, limits); the old pressure-path pruneSession call the
   // record op hooks no longer exists. That op is obsolete, not re-anchored.
+  // The `witness` is the redesigned code's mark: it must be present (else the
+  // dead anchor stays DRIFTED, fail-closed — an unrelated future drift is never
+  // silently accepted).
   'dsh/node_modules/@deepseek-ai/dsh-compaction-basic/lib/index.js': [
-    { replaces: '\t\tif (prune !== void 0) {\n\t\t\tprune.pruneSession(agent.session);', kind: 'obsolete' },
+    { replaces: '\t\tif (prune !== void 0) {\n\t\t\tprune.pruneSession(agent.session);', kind: 'obsolete', witness: 'summaryToolResultLimits' },
   ],
   // 0.4.0-rc.1: pruneContent(blocks, limits) is official now (a limits config
   // object validated by resolveConfig), so the record's three limitChars ops
   // are obsolete. pruneSession opts, the declaration branch and limitFor stay
   // alive; limitFor returns a dual-host value (see its comment).
   'dsh/node_modules/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js': [
-    { replaces: '\tpruneContent(blocks) {', kind: 'obsolete' },
-    { replaces: '\t\tif (totalChars <= this.config.thresholdChars) return null;', kind: 'obsolete' },
-    { replaces: '\t\tif (charsAfter > this.config.thresholdChars || charsAfter >= totalChars) throw new Error("tool-result prune: replacement must be smaller and within threshold");', kind: 'obsolete' },
+    { replaces: '\tpruneContent(blocks) {', kind: 'obsolete', witness: 'pruneContent(blocks, limits)' },
+    { replaces: '\t\tif (totalChars <= this.config.thresholdChars) return null;', kind: 'obsolete', witness: 'pruneContent(blocks, limits)' },
+    { replaces: '\t\tif (charsAfter > this.config.thresholdChars || charsAfter >= totalChars) throw new Error("tool-result prune: replacement must be smaller and within threshold");', kind: 'obsolete', witness: 'pruneContent(blocks, limits)' },
   ],
 }
 
@@ -1093,7 +1099,14 @@ export function adaptOps(text, record, rules = []) {
     const rule = rules.find((candidate) => candidate.replaces === op.anchor)
     if (rule !== undefined && rule.kind === 'obsolete') {
       // The record op has no counterpart in this build (official redesign):
-      // dropped, never guessed. Only reachable when the anchor is dead.
+      // dropped, never guessed. Only reachable when the anchor is dead, and
+      // only when the rule's positive witness (the redesigned code's mark) is
+      // present in this build — otherwise the dead anchor stays DRIFTED
+      // (fail-closed: an unrelated future drift is not silently accepted).
+      if (rule.witness === undefined || countOccurrences(text, rule.witness) === 0) {
+        faces.push({ kind: 'DRIFTED', anchor: op.anchor, actual })
+        continue
+      }
       faces.push({ kind: 'OBSOLETE', anchor: op.anchor, actual })
       continue
     }
