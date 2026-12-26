@@ -73,7 +73,7 @@ dsh plugin add github:zsagi1368/dsh-zcontext
 
    然后重启桌面应用。
 
-验证：设置页出现 **dsh-zcontext** 段（字段见[设置](#install)），会话里 `/zctx` 有应答。**桌面版说明：**在官方桌面应用 **0.3.0-rc.5** 上，桌面组合已完成真机验证——左菜单入口、完整面板、宿主工具注册表列出四个工具、设置保存与宿主路由（`upgrade/verify-desktop.mjs`，真机 7/7，ZCTX-030RC5）。这些探针不发送模型请求：真实对话不在其覆盖内，可选补丁的请求期路径未经它们验证（见 `upgrade/README.md` 的*已知限制*）。其他桌面版本上 face 激活仍属探针设计；若桌面会话中工具或 status 段未出现，请带 `zctx_status` 输出提 issue。headless 组合已全量验证（见[开发](#development)）。
+验证：设置页出现 **dsh-zcontext** 段（字段见[设置](#install)），会话里 `/zctx` 有应答。**桌面版说明：**在官方桌面应用 **0.4.0-rc.1**（及 `0.3.0-rc.5`）上，桌面组合已完成真机验证——左菜单入口、完整面板、宿主工具注册表列出四个工具、设置保存与宿主路由（`upgrade/verify-desktop.mjs`，真机 7/7，ZCTX-040RC1 / ZCTX-030RC5）。这些探针不发送模型请求：真实对话不在其覆盖内。在 `0.3.0-rc.5` 上，请求期补丁路径已由一次真实标准会话对话跑通（2 条 `cache/guard-observe` 记录 + 一次 `zctx_status` 工具调用，2026-12-26）。其他桌面版本上 face 激活仍属探针设计；若桌面会话中工具或 status 段未出现，请带 `zctx_status` 输出提 issue。headless 组合已全量验证（见[开发](#development)）。
 
 升级：在桌面 profile 内重复同款 add 或 `pnpm update dsh-zcontext` 后重启应用（桌面 profile 独立维护自己的 packages 与 lockfile，与任何 npm CLI 安装互不共享）。
 

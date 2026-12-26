@@ -253,11 +253,48 @@
     }
   ],
   "open_for_owner": [
-    {"item": "REQUEST-TIME-PATH", "note": "request-time patch path verified only by unit/integration tests + face-on-build; NOT by a real model conversation (spends user quota). User: send one turn in a STANDARD session to confirm."},
-    {"item": "BILLION-CONTEXT", "note": "structural conflict: choose billion-context OR dsh-zcontext; if both stay installed set dsh-zcontext preflightMode=observe (not changed by agent)."},
-    {"item": "DNS-REBINDING-LIMIT", "note": "absent-Origin write arm known limit on hosts without the shell's upstream Origin check: owner decision to accept or tighten."},
-    {"item": "HF-MIRROR", "note": "assets already on disk; no global proxy change made; the app's hf-mirror option being ignored by its own downloader is an upstream app behavior, not a config error on this machine."},
-    {"item": "MIMOSA-FULL-AUDIT", "note": "full Mimosa security scan not run this wave (hook reports partial scan); project security not claimed."},
-    {"item": "RC4-ANCHOR-SET", "note": "0.3.0-rc.4 anchor set not landed (files identical to rc.5); land with reanchor --accept if needed."}
-  ]
+    {
+      "item": "REQUEST-TIME-PATH",
+      "note": "request-time patch path verified only by unit/integration tests + face-on-build; NOT by a real model conversation (spends user quota). User: send one turn in a STANDARD session to confirm.",
+      "status": "resolved",
+      "resolvedAt": "2026-12-26",
+      "resolution": "verified by user real standard-session conversation 2026-12-26 (2 cache/guard-observe records + zctx_status call; evidence tasks/ZCTX-030RC5/evidence/request-time-verified.txt)"
+    },
+    {
+      "item": "BILLION-CONTEXT",
+      "note": "structural conflict: choose billion-context OR dsh-zcontext; if both stay installed set dsh-zcontext preflightMode=observe (not changed by agent).",
+      "status": "resolved",
+      "resolvedAt": "2026-12-26",
+      "resolution": "user 2026-12-26: billion-context already disabled (cordis.patch.yml bili-native/bili-compaction-gate disabled:true); use dsh-zcontext"
+    },
+    {
+      "item": "DNS-REBINDING-LIMIT",
+      "note": "absent-Origin write arm known limit on hosts without the shell's upstream Origin check: owner decision to accept or tighten.",
+      "status": "resolved",
+      "resolvedAt": "2026-12-26",
+      "resolution": "closed in ZCTX-HARDEN (isLoopbackHost guard; verify-desktop 7/7)"
+    },
+    {
+      "item": "HF-MIRROR",
+      "note": "assets already on disk; no global proxy change made; the app's hf-mirror option being ignored by its own downloader is an upstream app behavior, not a config error on this machine.",
+      "status": "resolved",
+      "resolvedAt": "2026-12-26",
+      "resolution": "assets already on disk; no global proxy change needed"
+    },
+    {
+      "item": "MIMOSA-FULL-AUDIT",
+      "note": "full Mimosa security scan not run this wave (hook reports partial scan); project security not claimed.",
+      "status": "resolved",
+      "resolvedAt": "2026-12-26",
+      "resolution": "run in ZCTX-HARDEN: scan-2026-12-26T16-55-48.203Z-c8b8d73f9ab7, partial/inconclusive, recorded (not a clearance)"
+    },
+    {
+      "item": "RC4-ANCHOR-SET",
+      "note": "0.3.0-rc.4 anchor set not landed (files identical to rc.5); land with reanchor --accept if needed.",
+      "status": "resolved",
+      "resolvedAt": "2026-12-26",
+      "resolution": "landed in ZCTX-HARDEN: patcher/anchors/0.3.0-rc.4.json face-on-build 5/5"
+    }
+  ],
+  "open_for_owner_note": "all items resolved by 2026-12-26 (ZCTX-HARDEN / ZCTX-040RC1 / user)"
 }

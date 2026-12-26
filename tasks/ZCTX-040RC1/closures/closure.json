@@ -1,0 +1,74 @@
+{
+  "items": [
+    {
+      "id": "IMPL",
+      "source": "user 2026-12-26",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "merge aa76dcc, tag zctx-040rc1-20261226a; 43 files / 851 tests; lint 0; face-on-build 5 builds 5/5; verify-desktop 7/7 on 0.4.0-rc.1; contract-check 7/0/0",
+      "owner": "main"
+    },
+    {
+      "id": "REQUEST-TIME-PATH",
+      "source": "ZCTX-030RC5 open_for_owner",
+      "type": "acceptance",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "user's real standard-session conversation on 0.3.0-rc.5 (session-45d649ab...): 2 cache/guard-observe records (seq 28/37, bodyBytes 202249/204509, wholeHash 5be00a8d.../3723451d...), zctx_status tool call succeeded; evidence/request-time-verified.txt (tasks/ZCTX-030RC5)",
+      "owner": "user"
+    },
+    {
+      "id": "OBSOLETE-RULE",
+      "source": "reanchor rc.1 refusal (2/5 DRIFTED)",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "patcher/zctx-patch.mjs obsolete kind + 4 rules (1 compaction-basic, 3 pruner); tests/patcher-adapt-040rc1.spec.ts 4 tests; reanchor --accept 5/5 targets OK",
+      "owner": "main"
+    },
+    {
+      "id": "DUAL-HOST-LIMITFOR",
+      "source": "0.4.0-rc.1 pruneContent(blocks, limits) signature",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "record limitFor returns undefined or limits object with non-enumerable valueOf; tests pin text + coercion contract; face-on-build old 4 builds + rc.1 all 5/5",
+      "owner": "main"
+    },
+    {
+      "id": "LLM-TYPES-MODULE",
+      "source": "guide v0.4.0-alpha.3/llm-type-map-declarations",
+      "type": "feature",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "src/types/message-source.d.ts declare module '@deepseek-ai/dsh-llm/types'; lint 0",
+      "owner": "main"
+    },
+    {
+      "id": "APP-UPGRADE",
+      "source": "user: 升级到最新",
+      "type": "acceptance",
+      "disposition": "fixed",
+      "status": "verified",
+      "phase": "block",
+      "evidence": "installer preadapt/0.4.0-rc.1 exe --updated /S exit 0; installed dsh version 0.4.0-rc.1; patch 5/5 patched-exact + backup H:/AiAgent/zctx-backup/20261226-102602; verify-desktop 7/7; contract-check 0 FAIL; scheduled task result 0; app restarted normally (pid 51536)",
+      "owner": "main"
+    },
+    {
+      "id": "REVIEW-INDEPENDENT",
+      "source": "AGENTS §12",
+      "type": "process",
+      "disposition": "fixed",
+      "status": "pending",
+      "phase": "post-merge",
+      "evidence": "independent reviewer dispatched 4x, failed 3x at model provider (no output / Too many requests); mainline proxy scorecard 98/100 labelled; 4th attempt running",
+      "owner": "main"
+    }
+  ]
+}

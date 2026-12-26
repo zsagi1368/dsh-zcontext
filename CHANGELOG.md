@@ -23,6 +23,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com); versioning follow
 - **LLM map entries declared on `@deepseek-ai/dsh-llm/types`** (upgrade guide
   `v0.4.0-alpha.3/llm-type-map-declarations`): `src/types/message-source.d.ts`
   merges `MessageSourceMap` there instead of the package root (type-only).
+- **Verified on the real desktop app 0.4.0-rc.1** (2026-12-26): the official installer
+  updated the app silently (`--updated /S`, the arguments the app's own electron-updater
+  passes); the patcher applied the new set 5/5 (`patched-exact`, backup
+  `H:\AiAgent\zctx-backup\20261226-102602`); `verify-desktop` 7/7; `contract-check` 7 checks
+  0 FAIL (shell 0.4.0-rc.1); scheduled task `ZCTX-Patch-Auto` exit 0 (`already-ok patched 5/5`).
 
 ### Changed — DNS-rebinding guard, stable 7z pin, rc.4 anchor set (ZCTX-HARDEN, 2026-12-26)
 

@@ -1,0 +1,20 @@
+{
+  "task": "ZCTX-040RC1",
+  "created": "2026-12-26",
+  "trigger": "用户 2026-12-26：'已在DSH桌面版中发送一轮会话。升级到最新并适配。'",
+  "goal": "把 DSH 桌面版升级到最新（0.4.0-rc.1）并适配 dsh-zcontext（插件 + 补丁锚集）；同时用用户那轮真实会话验证请求期补丁路径",
+  "acceptance": [
+    "请求期路径真机实证：用户标准会话出现 cache/guard-observe 记录 + zctx_status 调用成功",
+    "0.4.0-rc.1 锚集落地（patcher/anchors/0.4.0-rc.1.json），face-on-build 五个真实构建各 5/5",
+    "obsolete 规则 + 双宿主 limitFor + @deepseek-ai/dsh-llm/types 迁移；43 文件 / 851 测试；lint 0",
+    "桌面版升级 0.4.0-rc.1 → patch 5/5 patched-exact → verify-desktop 7/7 → contract-check 0 FAIL → 计划任务 0 → 正常重启",
+    "合并 aa76dcc + tag zctx-040rc1-20261226a 推云；pin 轮转到 aa76dcc；独立评审补审"
+  ],
+  "result": {
+    "merge_commit": "aa76dcc3fa0b3211bf64103d17db888ed901d4d6",
+    "tag": "zctx-040rc1-20261226a",
+    "tests": "43 files / 851 tests",
+    "review": "independent reviewer pending (4 provider failures); mainline proxy 98/100 labelled",
+    "device": "0.4.0-rc.1 patched 5/5; verify-desktop 7/7; contract-check 7/0/0"
+  }
+}

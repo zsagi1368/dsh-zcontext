@@ -1,0 +1,26 @@
+{
+  "task": "ZCTX-040RC1",
+  "branch": "feat/ZCTX-040RC1 (merged into main, --no-ff)",
+  "head": "aa76dcc3fa0b3211bf64103d17db888ed901d4d6",
+  "main": "aa76dcc3fa0b3211bf64103d17db888ed901d4d6",
+  "tag": "zctx-040rc1-20261226a",
+  "pushed": "https://GitHub.com/zsagi1368/dsh-zcontext.git main + tag",
+  "last_step": 15,
+  "review": { "independent": "4th attempt running (3 provider failures); proxy scorecard review-ZCTX-040RC1-mainline-proxy.md = 98/100" },
+  "verification": {
+    "lint": "tsc --noEmit exit 0",
+    "test": "43 files / 851 tests",
+    "face_on_build": "5/5 on 0.2.2-rc.3, 0.2.2-rc.5, 0.3.0-rc.5, 0.3.0-rc.4, 0.4.0-rc.1",
+    "verify_desktop": "7/7 PASS on 0.4.0-rc.1 patched",
+    "contract_check": "7 checks 0 FAIL 0 WARN (shell 0.4.0-rc.1; patch.anchors patched-exact x5)",
+    "scheduled_task": "result 0; feed=0.4.0-rc.1 installed=0.4.0-rc.1; already-ok patched 5/5"
+  },
+  "deployed": {
+    "app": "H:/AiAgent/DeepSeekHarness 0.4.0-rc.1 (patched, backup H:/AiAgent/zctx-backup/20261226-102602)",
+    "profile_pin": "github:zsagi1368/dsh-zcontext#aa76dcc3fa0b3211bf64103d17db888ed901d4d6",
+    "profile_backup_pre_pin": "del/20261226-zctx-040rc1-pin/",
+    "installed_hashes": { "lib/index.js": "1d90b022898b0d6d046aa9953029f59f09d618f69847eaef88ec9eca9f3b398f", "dist/client.cjs": "3ed8d3c2a42e828eb45df9fa17b39a5b9458ace535127ba4485e83a672e95993" }
+  },
+  "app": "restarted normally (pid 51536, no debug port, 6 processes)",
+  "discovery": "request-time path verified by user's real conversation (0.3.0-rc.5)"
+}
